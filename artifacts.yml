@@ -15,7 +15,7 @@ registry: ghcr.io/kleinia-os
 components:
   kernel:
     image: kleinia-kernel
-    tag: 7.2.11-kleinia.16   # signed seq tag; the floating tag has no signature
+    tag: 7.2.11-kleinia.17   # signed seq tag; the floating tag has no signature
     verify: keys/kleinia-cosign.pub
   installer:
     image: kleinia-installer
@@ -29,3 +29,7 @@ components:
     image: kleinia-schedmgr
     tag: main              # floating; pin for releases (add verify: when upstream CI cosigns)
     packages: [kleinia-schedmgr]
+  policies:
+    image: kleinia-policies
+    tag: k7.2.11-kleinia   # kernel-keyed tag: the payload embeds KVER-bound iox/cax loaders
+    packages: [kleinia-sched-policy, kleinia-policies]

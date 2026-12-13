@@ -91,9 +91,9 @@ modules:
       - isomd5sum
       - grub2-pc-modules
       - gnome-shell-extension-dash-to-dock
-      # llmgw GUI RPM (kleinia-llmgw) declares gtk4/libadwaita/python3-gobject
-      # as rpm depends; gtk4/libadwaita are in the GNOME base, pin the third
-      # explicitly so the section-7 rpm -Uvh never trips on it
+      # llmgw GUI (kleinia-llmgw) recommends gtk4/libadwaita/python3-gobject;
+      # gtk4/libadwaita are in the GNOME base, pin the third explicitly so the
+      # desktop always has the Python bindings the GTK frontend needs
       - python3-gobject
       # installer runtime tooling (was a `dnf ... || true` in the brand
       # layer — hard deps now fail the build instead of being swallowed)
@@ -146,13 +146,15 @@ modules:
 
   # ---- 7. external RPM components from the manifest images (most volatile
   # ---- inputs — top of the stack so merges don't invalidate anything
-  # ---- below): installer + agent userspace (llmgw, schedmgr) ----
+  # ---- below): installer + agent userspace (llmgw, schedmgr) + the
+  # ---- scheduler policy payload (scx subset + iox/cax loaders) ----
   - type: containerfile
     snippets:
       - COPY --from=localhost/installer:pin /rpms/ /tmp/rpms/installer/
       - COPY --from=localhost/llmgw:pin /rpms/ /tmp/rpms/llmgw/
       - COPY --from=localhost/schedmgr:pin /rpms/ /tmp/rpms/schedmgr/
-      - RUN rpm -Uvh /tmp/rpms/*/*.rpm && rm -rf /tmp/rpms && rpm -q kleinia-installer kleinia-llmgw kleinia-schedmgr
+      - COPY --from=localhost/policies:pin /rpms/ /tmp/rpms/policies/
+      - RUN rpm -Uvh /tmp/rpms/*/*.rpm && rm -rf /tmp/rpms && rpm -q kleinia-installer kleinia-llmgw kleinia-schedmgr kleinia-sched-policy kleinia-policies
 
   # ---- 7b. units shipped by the section-7 RPMs (this module must follow
   # ---- their install: it runs systemctl enable at build time) ----
@@ -160,11 +162,13 @@ modules:
     system:
       enabled:
         - kleinia-schedmgrd.service
-        # kleinia-llmgw.service/.socket ship but stay unenabled until
-        # upstream G1 (sd_listen_fds): llmgwd self-binds 127.0.0.1:8484, so
-        # any enablement today means systemd + daemon double-bind the port
+        # llmgw takes 127.0.0.1:8484 from the systemd socket unit (the daemon
+        # adopts the inherited listener), and the service itself must be up
+        # for the desktop application's D-Bus management plane.
+        - kleinia-llmgw.socket
+        - kleinia-llmgw.service
 
   # ---- 8. final sanity gate ----
   - type: containerfile
     snippets:
-      - RUN test -x /usr/bin/readymade && test -x /usr/bin/llmgwd && test -x /usr/bin/llmgwctl && test -x /usr/bin/schedmgrd && test -x /usr/bin/schedmgr && KVER=$(ls /usr/lib/modules | head -1) && test -f /usr/lib/modules/$KVER/vmlinuz && test -f /usr/lib/modules/$KVER/initramfs.img && test -f /usr/share/plymouth/themes/kleinia/kleinia.plymouth && test -f /usr/share/glib-2.0/schemas/gschemas.compiled && grep -q 'IMAGE_ID=kleinia' /usr/lib/os-release && echo "kleinia layer sanity OK ($KVER)"
+      - RUN test -x /usr/bin/readymade && test -x /usr/bin/llmgwd && test -x /usr/bin/llmgwctl && test -x /usr/bin/schedmgrd && test -x /usr/bin/schedmgr && test -x /usr/bin/scx_agent && test -x /usr/bin/scx_bpfland && test -x /usr/bin/iox_none && test -x /usr/bin/cax_fifo && test -f /usr/share/kleinia/policies.manifest && KVER=$(ls /usr/lib/modules | head -1) && test -f /usr/lib/modules/$KVER/vmlinuz && test -f /usr/lib/modules/$KVER/initramfs.img && test -f /usr/share/plymouth/themes/kleinia/kleinia.plymouth && test -f /usr/share/glib-2.0/schemas/gschemas.compiled && grep -q 'IMAGE_ID=kleinia' /usr/lib/os-release && echo "kleinia layer sanity OK ($KVER)"

@@ -268,8 +268,8 @@ artifacts)
       [ "$needs_cosign" = 0 ] && { tools_bootstrap; needs_cosign=1; }
       COSIGN_OPTS=(--insecure-ignore-tlog)
       [ "${ART_OPTS[0]:-}" = --tls-verify=false ] && COSIGN_OPTS+=(--allow-insecure-registry)
-      cosign verify "${COSIGN_OPTS[@]}" --key "$KEYFILE" "$ref" >/dev/null \
-        && ts "$name: signature verified ($DIGEST)"
+      cosign verify "${COSIGN_OPTS[@]}" --key "$KEYFILE" "$ref" >/dev/null
+      ts "$name: signature verified ($DIGEST)"
     fi
     $S podman tag "$ref" "localhost/$name:pin"
     summary "$name=$ref" "${name}_digest=$DIGEST"
