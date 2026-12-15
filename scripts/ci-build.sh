@@ -292,8 +292,26 @@ build)
   mkdir -p "$BUILD"
   cp -a "$SRCROOT/files" "$SRCROOT/recipe.yml" "$BUILD/"
   cd "$BUILD"
-  bluebuild_build() { bluebuild build -r recipe.yml; }
-  if ! bluebuild_build; then
+  bluebuild_log="$OUT/bluebuild-last.log"
+  bluebuild_build() { bluebuild build -r recipe.yml 2>&1 | tee "$bluebuild_log"; }
+  # bluebuild downloads its recipe schemas when it sets up its validators,
+  # a few seconds into the run and before any stage is built. A download
+  # that fails there has cost nothing yet, so it is retried after a short
+  # pause and leaves the build cache alone; a failure of any other kind
+  # falls through to the cache reset below, which only helps when a
+  # package-manager cache mount is what broke the build.
+  schema_download_failed() { grep -q "Failed to get schema from URL" "$bluebuild_log"; }
+  build_ok=0
+  for attempt in 1 2 3 4 5; do
+    if bluebuild_build; then build_ok=1; break; fi
+    if schema_download_failed && [ "$attempt" -lt 5 ]; then
+      ts "schema download failed (attempt $attempt of 5) — nothing has been built yet, retrying"
+      sleep 5
+      continue
+    fi
+    break
+  done
+  if [ "$build_ok" = 0 ]; then
     ts "RETRY 1/1: build failed — clearing package-manager cache mounts"
     $S podman image prune --build-cache -f >/dev/null 2>&1 || true
     bluebuild_build
