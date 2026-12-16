@@ -1,0 +1,69 @@
+# Recipe schemas the image builder (bluebuild 0.9.37) downloads while
+# setting up its validators, one URL per line. The builder fetches this
+# exact set on every build before the first stage runs, with a short
+# per-request timeout and no reuse between runs: one slow request
+# aborts the whole build. The build script warms every URL once
+# (serially, with retries) right before invoking the builder, so a
+# slow link surfaces during the warm-up, where a retry is cheap, and
+# the builder's own second attempt usually clears whatever remains.
+# Regenerate this list when the builder version changes: run
+# `bluebuild build -r recipe.yml -vv` once and collect the
+# "Retrieving schema from" URLs.
+https://schema.blue-build.org/import-v1.json
+https://schema.blue-build.org/module-custom-v1.json
+https://schema.blue-build.org/module-v1.json
+https://schema.blue-build.org/stage-v1.json
+https://schema.blue-build.org/modules/akmods-latest.json
+https://schema.blue-build.org/modules/akmods-v1.json
+https://schema.blue-build.org/modules/apk-latest.json
+https://schema.blue-build.org/modules/apk-v1.json
+https://schema.blue-build.org/modules/apt-latest.json
+https://schema.blue-build.org/modules/apt-v1.json
+https://schema.blue-build.org/modules/bling-latest.json
+https://schema.blue-build.org/modules/bling-v1.json
+https://schema.blue-build.org/modules/brew-latest.json
+https://schema.blue-build.org/modules/brew-v1.json
+https://schema.blue-build.org/modules/chezmoi-latest.json
+https://schema.blue-build.org/modules/chezmoi-v1.json
+https://schema.blue-build.org/modules/containerfile-latest.json
+https://schema.blue-build.org/modules/containerfile-v1.json
+https://schema.blue-build.org/modules/copy-latest.json
+https://schema.blue-build.org/modules/copy-v1.json
+https://schema.blue-build.org/modules/default-flatpaks-latest.json
+https://schema.blue-build.org/modules/default-flatpaks-v1.json
+https://schema.blue-build.org/modules/default-flatpaks-v2.json
+https://schema.blue-build.org/modules/dnf-latest.json
+https://schema.blue-build.org/modules/dnf-v1.json
+https://schema.blue-build.org/modules/files-latest.json
+https://schema.blue-build.org/modules/files-v1.json
+https://schema.blue-build.org/modules/fonts-latest.json
+https://schema.blue-build.org/modules/fonts-v1.json
+https://schema.blue-build.org/modules/gnome-extensions-latest.json
+https://schema.blue-build.org/modules/gnome-extensions-v1.json
+https://schema.blue-build.org/modules/gschema-overrides-latest.json
+https://schema.blue-build.org/modules/gschema-overrides-v1.json
+https://schema.blue-build.org/modules/initramfs-latest.json
+https://schema.blue-build.org/modules/initramfs-v1.json
+https://schema.blue-build.org/modules/justfiles-latest.json
+https://schema.blue-build.org/modules/justfiles-v1.json
+https://schema.blue-build.org/modules/kargs-latest.json
+https://schema.blue-build.org/modules/kargs-v1.json
+https://schema.blue-build.org/modules/os-release-latest.json
+https://schema.blue-build.org/modules/os-release-v1.json
+https://schema.blue-build.org/modules/pacman-latest.json
+https://schema.blue-build.org/modules/pacman-v1.json
+https://schema.blue-build.org/modules/rpm-ostree-latest.json
+https://schema.blue-build.org/modules/rpm-ostree-v1.json
+https://schema.blue-build.org/modules/script-latest.json
+https://schema.blue-build.org/modules/script-v1.json
+https://schema.blue-build.org/modules/script-v2.json
+https://schema.blue-build.org/modules/signing-latest.json
+https://schema.blue-build.org/modules/signing-v1.json
+https://schema.blue-build.org/modules/soar-latest.json
+https://schema.blue-build.org/modules/soar-v1.json
+https://schema.blue-build.org/modules/systemd-latest.json
+https://schema.blue-build.org/modules/systemd-v1.json
+https://schema.blue-build.org/modules/yafti-latest.json
+https://schema.blue-build.org/modules/yafti-v1.json
+https://schema.blue-build.org/modules/zypper-latest.json
+https://schema.blue-build.org/modules/zypper-v1.json

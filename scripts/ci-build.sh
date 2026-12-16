@@ -292,6 +292,18 @@ build)
   mkdir -p "$BUILD"
   cp -a "$SRCROOT/files" "$SRCROOT/recipe.yml" "$BUILD/"
   cd "$BUILD"
+  # warm up the recipe schemas once, serially and with retries: the
+  # builder downloads all of them in parallel on every run with a short
+  # per-request timeout, and one slow request through the proxy is
+  # enough to abort the build before the first stage; here a slow URL
+  # costs a retry instead
+  warm=0
+  while read -r url; do
+    case "$url" in ""|"#"*) continue ;; esac
+    code=$(curl -s -o /dev/null -w "%{http_code}" --retry 5 --retry-delay 2 --max-time 30 "$url") || code=$?
+    [ "$code" = 200 ] || { warm=$((warm+1)); ts "schema warm-up: $url -> $code"; }
+  done < "$SRCROOT/scripts/schema-warmup.list"
+  [ "$warm" = 0 ] || ts "schema warm-up: $warm URL(s) still failing (the builder retries on its own)"
   bluebuild_log="$OUT/bluebuild-last.log"
   bluebuild_build() { bluebuild build -r recipe.yml 2>&1 | tee "$bluebuild_log"; }
   # bluebuild downloads its recipe schemas when it sets up its validators,
