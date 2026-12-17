@@ -7,11 +7,17 @@
 # slow link surfaces during the warm-up, where a retry is cheap, and
 # the builder's own second attempt usually clears whatever remains.
 # Regenerate this list when the builder version changes: run
-# `bluebuild build -r recipe.yml -vv` once and collect the
-# "Retrieving schema from" URLs.
+# `bluebuild validate recipe.yml -vv` and collect the URLs on the
+# "Retrieving schema from" lines, then add recipe-v1.json and
+# module-stage-list-v1.json: the builder validates the recipe and the
+# module list of every stage against these two as well, but does not
+# log their download. A missing entry goes unnoticed until its download
+# fails, because the warm-up skips it.
 https://schema.blue-build.org/import-v1.json
 https://schema.blue-build.org/module-custom-v1.json
+https://schema.blue-build.org/module-stage-list-v1.json
 https://schema.blue-build.org/module-v1.json
+https://schema.blue-build.org/recipe-v1.json
 https://schema.blue-build.org/stage-v1.json
 https://schema.blue-build.org/modules/akmods-latest.json
 https://schema.blue-build.org/modules/akmods-v1.json
