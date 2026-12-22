@@ -15,7 +15,7 @@ registry: ghcr.io/kleinia-os
 components:
   kernel:
     image: kleinia-kernel
-    tag: 7.2.11-kleinia.20   # signed seq tag; the floating tag has no signature
+    tag: 7.2.11-kleinia.21   # signed seq tag; the floating tag has no signature
     verify: keys/kleinia-cosign.pub
   installer:
     image: kleinia-installer
