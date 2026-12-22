@@ -1,0 +1,6 @@
+# /dev/bus1 (misc device, kernel ipc/bus1): devtmpfs creates the node
+# 0660 root:root, locking out non-root tasks. System services get access
+# by joining the bus1 group; the uaccess tag hands the node to the active
+# local seat user through a logind ACL, so desktop agents work without
+# group membership (same scheme as /dev/kvm).
+SUBSYSTEM=="misc", KERNEL=="bus1", GROUP="bus1", MODE="0660", TAG+="uaccess"
