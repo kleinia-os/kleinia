@@ -29,6 +29,10 @@ components:
     image: kleinia-schedmgr
     tag: main              # floating; pin for releases (add verify: when upstream CI cosigns)
     packages: [kleinia-schedmgr]
+  wident:
+    image: kleinia-wident
+    tag: main              # floating; pin for releases (add verify: when upstream CI cosigns)
+    packages: [kleinia-wident]
   policies:
     image: kleinia-policies
     tag: k7.3.11-kleinia   # kernel-keyed tag: the payload embeds KVER-bound iox/cax loaders
