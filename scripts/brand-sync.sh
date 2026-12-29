@@ -32,6 +32,19 @@ cp -a "$KIT"/wallpapers/gnome/kleinia-backgrounds.xml "$FILES/usr/share/gnome-ba
 cp -a "$KIT"/icon/hicolor/. "$FILES/usr/share/icons/hicolor/" 2>/dev/null || {
   mkdir -p "$FILES/usr/share/icons/hicolor"; cp -a "$KIT"/icon/hicolor/. "$FILES/usr/share/icons/hicolor/"; }
 
+# --- GNOME Initial Setup shows the "fedora-logo-icon" icon on any ID=fedora system: it maps
+# the os-release ID to a fixed icon name and ignores LOGO=, so that icon name has to carry
+# the Kleinia icon as well. fedora-logos ships it as PNGs in these sizes.
+for size in 16x16 22x22 24x24 32x32 36x36 48x48 96x96 256x256; do
+  src_size="$size"
+  # the icon set has no 36x36; the nearest size is scaled by the icon theme
+  [ "$size" = 36x36 ] && src_size=32x32
+  install -Dm0644 "$FILES/usr/share/icons/hicolor/$src_size/apps/kleinia.png" \
+    "$FILES/usr/share/icons/hicolor/$size/apps/fedora-logo-icon.png"
+done
+install -Dm0644 "$FILES/usr/share/icons/hicolor/scalable/apps/kleinia.svg" \
+  "$FILES/usr/share/icons/hicolor/scalable/apps/fedora-logo-icon.svg"
+
 # --- fonts (OFL) ---
 cp -a "$KIT"/typography/fonts/*/*.ttf "$FILES/usr/share/fonts/kleinia/"
 cp -a "$KIT"/typography/fonts/*/OFL.txt "$FILES/usr/share/fonts/kleinia/" 2>/dev/null || true
