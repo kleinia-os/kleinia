@@ -103,6 +103,9 @@ modules:
     remove:
       - firefox
       - firefox-langpacks
+      # the base brings the old system monitor; Resources (artifacts.yml)
+      # replaces it, and two system monitors would both show up in the grid
+      - gnome-system-monitor
 
   # ---- 3. systemd units (agentd/acb-welcome rejoin with agent userspace) ----
   - type: systemd
@@ -147,7 +150,8 @@ modules:
   # ---- 7. external RPM components from the manifest images (most volatile
   # ---- inputs — top of the stack so merges don't invalidate anything
   # ---- below): installer + agent userspace (llmgw, schedmgr, wident) + the
-  # ---- scheduler policy payload (scx subset + iox/cax loaders) ----
+  # ---- scheduler policy payload (scx subset + iox/cax loaders) + the
+  # ---- Resources system monitor ----
   - type: containerfile
     snippets:
       - COPY --from=localhost/installer:pin /rpms/ /tmp/rpms/installer/
@@ -155,7 +159,8 @@ modules:
       - COPY --from=localhost/schedmgr:pin /rpms/ /tmp/rpms/schedmgr/
       - COPY --from=localhost/wident:pin /rpms/ /tmp/rpms/wident/
       - COPY --from=localhost/policies:pin /rpms/ /tmp/rpms/policies/
-      - RUN rpm -Uvh /tmp/rpms/*/*.rpm && rm -rf /tmp/rpms && rpm -q kleinia-installer kleinia-llmgw kleinia-schedmgr kleinia-wident kleinia-sched-policy kleinia-policies
+      - COPY --from=localhost/resources:pin /rpms/ /tmp/rpms/resources/
+      - RUN rpm -Uvh /tmp/rpms/*/*.rpm && rm -rf /tmp/rpms && rpm -q kleinia-installer kleinia-llmgw kleinia-schedmgr kleinia-wident kleinia-sched-policy kleinia-policies resources
 
   # ---- 7b. units shipped by the section-7 RPMs (this module must follow
   # ---- their install: it runs systemctl enable at build time) ----
@@ -173,4 +178,4 @@ modules:
   # ---- 8. final sanity gate ----
   - type: containerfile
     snippets:
-      - RUN test -x /usr/bin/readymade && test -x /usr/bin/llmgwd && test -x /usr/bin/llmgwctl && test -x /usr/bin/schedmgrd && test -x /usr/bin/schedmgr && test -x /usr/bin/widentd && test -x /usr/bin/wident && test -x /usr/bin/scx_agent && test -x /usr/bin/scx_bpfland && test -x /usr/bin/iox_none && test -x /usr/bin/cax_fifo && test -f /usr/lib/kleinia/wident/rules.d/00-core.json && test -e /usr/lib64/libpipewire-0.3.so.0 && test -f /usr/lib/udev/rules.d/60-kleinia-bus1.rules && test -f /usr/lib/sysusers.d/kleinia-bus1.conf && test -f /usr/share/kleinia/policies.manifest && KVER=$(ls /usr/lib/modules | head -1) && test -f /usr/lib/modules/$KVER/vmlinuz && test -f /usr/lib/modules/$KVER/initramfs.img && test -f /usr/share/plymouth/themes/kleinia/kleinia.plymouth && test -f /usr/share/glib-2.0/schemas/gschemas.compiled && grep -q 'IMAGE_ID=kleinia' /usr/lib/os-release && echo "kleinia layer sanity OK ($KVER)"
+      - RUN test -x /usr/bin/readymade && test -x /usr/bin/llmgwd && test -x /usr/bin/llmgwctl && test -x /usr/bin/schedmgrd && test -x /usr/bin/schedmgr && test -x /usr/bin/widentd && test -x /usr/bin/wident && test -x /usr/bin/scx_agent && test -x /usr/bin/scx_bpfland && test -x /usr/bin/iox_none && test -x /usr/bin/cax_fifo && test -f /usr/lib/kleinia/wident/rules.d/00-core.json && test -e /usr/lib64/libpipewire-0.3.so.0 && test -f /usr/lib/udev/rules.d/60-kleinia-bus1.rules && test -f /usr/lib/sysusers.d/kleinia-bus1.conf && test -f /usr/share/kleinia/policies.manifest && KVER=$(ls /usr/lib/modules | head -1) && test -f /usr/lib/modules/$KVER/vmlinuz && test -f /usr/lib/modules/$KVER/initramfs.img && test -f /usr/share/plymouth/themes/kleinia/kleinia.plymouth && test -f /usr/share/glib-2.0/schemas/gschemas.compiled && test -x /usr/bin/resources && test -x /usr/libexec/resources/resources-kill && test -f /usr/share/applications/org.gnome.Resources.desktop && ! test -e /usr/share/applications/org.gnome.SystemMonitor.desktop && grep -q 'IMAGE_ID=kleinia' /usr/lib/os-release && echo "kleinia layer sanity OK ($KVER)"

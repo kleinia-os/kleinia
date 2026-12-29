@@ -1,0 +1,88 @@
+name: artifacts-upstream
+# Daily check that ghcr.io/kleinia-os/resources carries the newest upstream
+# Resources release. A newer stable version only turns into a pull request
+# once its image is published, because the tag in artifacts.yml is what the
+# next image build pulls; the PR itself changes nothing but that one line.
+# The merge builds the image through build.yml like any other change.
+on:
+  schedule:
+    - cron: '30 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write      # push the bump branch
+  pull-requests: write # open the bump PR with the workflow token
+  packages: read       # docker manifest inspect on the artifact registry
+
+env:
+  # same expression as build.yml: a fork reads KleiniaOS public artifacts
+  KLN_ARTIFACT_REGISTRY: ${{ vars.KLN_ARTIFACT_REGISTRY || 'ghcr.io/kleinia-os' }}
+
+concurrency:
+  group: artifacts-upstream
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Read the upstream release
+        id: upstream
+        run: python3 scripts/check-artifacts-upstream.py
+
+      - name: Log in to the artifact registry
+        if: steps.upstream.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # ghcr.io takes the workflow token; any other registry is checked
+          # anonymously, so a non-ghcr.io pull source never sees a login
+          case "$KLN_ARTIFACT_REGISTRY" in
+            ghcr.io/*)
+              echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+              ;;
+            *)
+              echo "::notice::$KLN_ARTIFACT_REGISTRY is not ghcr.io; no login, checking the manifest anonymously"
+              ;;
+          esac
+
+      - name: Check the artifact is published
+        if: steps.upstream.outputs.changed == 'true'
+        id: published
+        run: |
+          if docker manifest inspect "$KLN_ARTIFACT_REGISTRY/resources:${{ steps.upstream.outputs.version }}" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$KLN_ARTIFACT_REGISTRY/resources:${{ steps.upstream.outputs.version }} is not published yet; a bump PR waits for the artifact"
+          fi
+
+      - name: Open the bump pull request
+        if: steps.published.outputs.published == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          branch="${{ steps.upstream.outputs.branch }}"
+          version="${{ steps.upstream.outputs.version }}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "::notice::$branch already exists; nothing to do"
+            exit 0
+          fi
+          if [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]; then
+            echo "::notice::a pull request for $branch already exists; nothing to do"
+            exit 0
+          fi
+          python3 scripts/check-artifacts-upstream.py --apply
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add artifacts.yml
+          git commit -m "${{ steps.upstream.outputs.commit_message }}"
+          git push origin "$branch"
+          gh pr create --head "$branch" \
+            --title "${{ steps.upstream.outputs.commit_message }}" \
+            --body "Bumps the \`resources\` artifact tag in \`artifacts.yml\` to $version, the newest stable release in the upstream GNOME index. The image \`$KLN_ARTIFACT_REGISTRY/resources:$version\` is already published, so the next image build can pull it. Merging builds the image through build.yml."

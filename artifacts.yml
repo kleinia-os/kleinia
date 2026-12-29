@@ -37,3 +37,7 @@ components:
     image: kleinia-policies
     tag: k7.3.11-kleinia   # kernel-keyed tag: the payload embeds KVER-bound iox/cax loaders
     packages: [kleinia-sched-policy, kleinia-policies]
+  resources:
+    image: resources
+    tag: 51.0              # upstream release; bumped by .github/workflows/upstream.yml
+    packages: [resources]
