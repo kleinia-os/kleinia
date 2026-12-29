@@ -117,6 +117,9 @@ modules:
       # the base brings the old system monitor; Resources (artifacts.yml)
       # replaces it, and two system monitors would both show up in the grid
       - gnome-system-monitor
+      # the base also brings htop; btop is the one terminal monitor the image
+      # ships, one tool per job
+      - htop
 
   # ---- 3. systemd units (agentd/acb-welcome rejoin with agent userspace) ----
   - type: systemd
