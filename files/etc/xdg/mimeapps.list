@@ -1,0 +1,37 @@
+# System-wide default applications.
+#
+# /etc/xdg/mimeapps.list overrides /usr/share/applications/mimeapps.list key
+# by key: the vendor list points text/plain at gedit, which this image does
+# not ship, so the text and code types below are handed to Winc explicitly.
+#
+# Winc's desktop entry declares a broad MimeType set that also covers
+# inode/directory, text/html, text/markdown and application/pdf. Those keep
+# their dedicated applications (file manager, browser, Markdown editor,
+# document viewer, office suite for CSV), so they are pinned here rather than
+# being captured by the editor. text/x-rust is listed because that is the
+# type .rs files resolve to while the desktop entry only names text/rust.
+[Default Applications]
+text/plain=winc.desktop
+text/x-python=winc.desktop
+application/x-shellscript=winc.desktop
+application/javascript=winc.desktop
+text/javascript=winc.desktop
+application/json=winc.desktop
+application/x-yaml=winc.desktop
+application/toml=winc.desktop
+application/xml=winc.desktop
+text/xml=winc.desktop
+text/css=winc.desktop
+text/x-csrc=winc.desktop
+text/x-chdr=winc.desktop
+text/x-c++src=winc.desktop
+text/x-c++hdr=winc.desktop
+text/rust=winc.desktop
+text/x-rust=winc.desktop
+text/x-go=winc.desktop
+text/x-java=winc.desktop
+inode/directory=org.gnome.Nautilus.desktop
+text/html=org.mozilla.firefox.desktop
+text/markdown=org.gnome.gitlab.somas.Apostrophe.desktop
+application/pdf=org.gnome.Papers.desktop
+text/csv=org.onlyoffice.desktopeditors.desktop

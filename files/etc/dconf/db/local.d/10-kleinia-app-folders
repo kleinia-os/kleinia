@@ -1,0 +1,46 @@
+# App Grid folder layout, shipped as a system-wide dconf default.
+#
+# GNOME Shell builds the App Grid folders from
+# org.gnome.desktop.app-folders folder-children. When that key has no value in
+# the user database and its effective value is empty, the shell writes a
+# hard-coded folder set of its own into the user database on the first login
+# (System, Utilities, YaST, Pardus) and filters the installed applications
+# against those lists. That set is written for a full GNOME desktop and fits
+# this reduced image badly: most of the IDs it names are not installed, and
+# the folders that survive hold one or two unrelated items. Because the check
+# is for an empty effective value, a non-empty folder-children in the system
+# database means the key already resolves and the shell never injects its own
+# folders. The layout below is therefore what a fresh account sees.
+#
+# Each folder is an instance of the relocatable schema
+# org.gnome.desktop.app-folders.folder, stored under the section
+# org/gnome/desktop/app-folders/folders/<ID>. A folder's apps key is an
+# explicit list of desktop file IDs instead of a categories match: categories
+# such as Utility also match applications that belong on the top level here,
+# while an explicit list keeps each folder to exactly the entries below. IDs
+# that are not installed are ignored, and any application named in no folder
+# stays on the top level of the grid.
+#
+# Folder names are literal strings and do not follow the session language
+# (translate=false); the shell only translates the symbolic names of the two
+# folders it ships itself. These values are defaults, not locks: a user can
+# still drag applications between folders, and the entry that this writes into
+# the user database then overrides this file.
+
+[org/gnome/desktop/app-folders]
+folder-children=['Kleinia', 'Utilities', 'SystemTools']
+
+[org/gnome/desktop/app-folders/folders/Kleinia]
+name='Kleinia'
+translate=false
+apps=['io.kleinia.SchedMgr.desktop', 'kleinia-install.desktop']
+
+[org/gnome/desktop/app-folders/folders/Utilities]
+name='Utilities'
+translate=false
+apps=['org.gnome.Papers.desktop', 'org.gnome.Snapshot.desktop', 'org.gnome.gitlab.somas.Apostrophe.desktop', 'org.gnome.DiskUtility.desktop']
+
+[org/gnome/desktop/app-folders/folders/SystemTools]
+name='System Tools'
+translate=false
+apps=['org.gnome.Resources.desktop', 'btop.desktop', 'nvtop.desktop', 'gparted.desktop', 'org.gnome.ColorProfileViewer.desktop', 'org.freedesktop.MalcontentControl.desktop', 'rygel-preferences.desktop', 'com.github.tchx84.Flatseal.desktop', 'io.github.flattool.Warehouse.desktop', 'com.mattjakeman.ExtensionManager.desktop']

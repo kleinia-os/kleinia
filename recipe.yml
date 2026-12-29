@@ -45,6 +45,12 @@ modules:
   # layers below (flatpaks ~3GB, CLI toolset) in CI cache or client pulls.
 
   # ---- 1. brand layer (must precede dracut so the plymouth theme ships in initramfs) ----
+  # files/etc/skel/.config/winc/config.json seeds every new account (the live
+  # account is populated from /etc/skel as well) with Winc's update check and
+  # telemetry off: the editor is an rpm under a read-only /usr, so an in-app
+  # update could never be applied, and nothing phones home by default. The
+  # first-run setup screen is driven by a separate state file, so it still
+  # appears.
   - type: files
     files:
       - source: usr
@@ -66,7 +72,6 @@ modules:
   - type: rpm-ostree
     install:
       - distrobox
-      - htop
       - btop
       - git
       - vim
@@ -91,6 +96,12 @@ modules:
       - isomd5sum
       - grub2-pc-modules
       - gnome-shell-extension-dash-to-dock
+      # GNOME core applications missing from the base: document viewer,
+      # calculator, camera — PDFs open, the webcam works and quick arithmetic
+      # is at hand without a first-run trip to Flathub
+      - papers
+      - gnome-calculator
+      - snapshot
       # llmgw GUI (kleinia-llmgw) recommends gtk4/libadwaita/python3-gobject;
       # gtk4/libadwaita are in the GNOME base, pin the third explicitly so the
       # desktop always has the Python bindings the GTK frontend needs
@@ -147,11 +158,16 @@ modules:
       - RUN mkdir -p /boot/efi && cp -ra /usr/lib/efi/*/*/EFI /boot/efi/ && find /usr/lib/efi -name gcdx64.efi -exec cp -an {} /boot/efi/EFI/fedora/ \; && mkdir -p /boot/grub2/fonts && cp /usr/share/grub/unicode.pf2 /boot/grub2/fonts/ && ls /boot/efi/EFI/fedora/shimx64.efi /boot/efi/EFI/fedora/gcdx64.efi /boot/efi/EFI/fedora/mmx64.efi /boot/grub2/fonts/unicode.pf2 /usr/share/grub/unicode.pf2 /usr/lib/grub/i386-pc > /dev/null && echo EFI-CHAIN-OK
       - RUN rm -rf /usr/lib/firmware/nvidia /usr/lib/firmware/amdgpu /usr/lib/firmware/i915 /usr/lib/firmware/mediatek /usr/lib/firmware/qcom 2>/dev/null; KVER=$(ls /usr/lib/modules | head -1) && dracut --force --no-hostonly --add ostree --add dmsquash-live --add-drivers "virtio_blk virtio_pci virtio_scsi virtio_console virtio_gpu virtio_net" /usr/lib/modules/$KVER/initramfs.img "$KVER"
 
-  # ---- 7. external RPM components from the manifest images (most volatile
-  # ---- inputs — top of the stack so merges don't invalidate anything
-  # ---- below): installer + agent userspace (llmgw, schedmgr, wident) + the
-  # ---- scheduler policy payload (scx subset + iox/cax loaders) + the
-  # ---- Resources system monitor ----
+  # ---- 7. external RPM components (most volatile inputs — top of the stack
+  # ---- so merges don't invalidate anything below): installer + agent
+  # ---- userspace (llmgw, schedmgr, wident) + the scheduler policy payload
+  # ---- (scx subset + iox/cax loaders) + the Resources system monitor from
+  # ---- the manifest images, plus one pinned third-party editor, the Winc
+  # ---- rpm, fetched here. Winc cannot use its in-app updater: /usr is
+  # ---- read-only on a deployed bootc/ostree system, so its per-account update
+  # ---- check is turned off by the skel'd config.json in the brand layer.
+  # ---- Upstream releases often, so the version and its checksum are pinned
+  # ---- and bumped together with the image build ----
   - type: containerfile
     snippets:
       - COPY --from=localhost/installer:pin /rpms/ /tmp/rpms/installer/
@@ -160,7 +176,8 @@ modules:
       - COPY --from=localhost/wident:pin /rpms/ /tmp/rpms/wident/
       - COPY --from=localhost/policies:pin /rpms/ /tmp/rpms/policies/
       - COPY --from=localhost/resources:pin /rpms/ /tmp/rpms/resources/
-      - RUN rpm -Uvh /tmp/rpms/*/*.rpm && rm -rf /tmp/rpms && rpm -q kleinia-installer kleinia-llmgw kleinia-schedmgr kleinia-wident kleinia-sched-policy kleinia-policies resources
+      - RUN mkdir -p /tmp/rpms/winc && curl -fsSL -o /tmp/rpms/winc/Winc-0.4.0-linux-x64.rpm https://github.com/DEEIX-AI/Winc/releases/download/v0.4.0/Winc-0.4.0-linux-x64.rpm && echo "02b9515e0f1d1eb042fba11966055d52e3d94c48c82a11e0c091af22d294a08b  /tmp/rpms/winc/Winc-0.4.0-linux-x64.rpm" | sha256sum -c -
+      - RUN rpm -Uvh /tmp/rpms/*/*.rpm && rm -rf /tmp/rpms && rpm -q kleinia-installer kleinia-llmgw kleinia-schedmgr kleinia-wident kleinia-sched-policy kleinia-policies winc resources
 
   # ---- 7b. units shipped by the section-7 RPMs (this module must follow
   # ---- their install: it runs systemctl enable at build time) ----
@@ -178,4 +195,4 @@ modules:
   # ---- 8. final sanity gate ----
   - type: containerfile
     snippets:
-      - RUN test -x /usr/bin/readymade && test -x /usr/bin/llmgwd && test -x /usr/bin/llmgwctl && test -x /usr/bin/schedmgrd && test -x /usr/bin/schedmgr && test -x /usr/bin/widentd && test -x /usr/bin/wident && test -x /usr/bin/scx_agent && test -x /usr/bin/scx_bpfland && test -x /usr/bin/iox_none && test -x /usr/bin/cax_fifo && test -f /usr/lib/kleinia/wident/rules.d/00-core.json && test -e /usr/lib64/libpipewire-0.3.so.0 && test -f /usr/lib/udev/rules.d/60-kleinia-bus1.rules && test -f /usr/lib/sysusers.d/kleinia-bus1.conf && test -f /usr/share/kleinia/policies.manifest && KVER=$(ls /usr/lib/modules | head -1) && test -f /usr/lib/modules/$KVER/vmlinuz && test -f /usr/lib/modules/$KVER/initramfs.img && test -f /usr/share/plymouth/themes/kleinia/kleinia.plymouth && test -f /usr/share/glib-2.0/schemas/gschemas.compiled && test -x /usr/bin/resources && test -x /usr/libexec/resources/resources-kill && test -f /usr/share/applications/org.gnome.Resources.desktop && ! test -e /usr/share/applications/org.gnome.SystemMonitor.desktop && grep -q 'IMAGE_ID=kleinia' /usr/lib/os-release && echo "kleinia layer sanity OK ($KVER)"
+      - RUN test -x /usr/bin/readymade && test -x /usr/bin/llmgwd && test -x /usr/bin/llmgwctl && test -x /usr/bin/schedmgrd && test -x /usr/bin/schedmgr && test -x /usr/bin/widentd && test -x /usr/bin/wident && test -x /usr/bin/scx_agent && test -x /usr/bin/scx_bpfland && test -x /usr/bin/iox_none && test -x /usr/bin/cax_fifo && test -x /usr/bin/winc && test -f /usr/lib/kleinia/wident/rules.d/00-core.json && test -e /usr/lib64/libpipewire-0.3.so.0 && test -f /usr/lib/udev/rules.d/60-kleinia-bus1.rules && test -f /usr/lib/sysusers.d/kleinia-bus1.conf && test -f /usr/share/kleinia/policies.manifest && KVER=$(ls /usr/lib/modules | head -1) && test -f /usr/lib/modules/$KVER/vmlinuz && test -f /usr/lib/modules/$KVER/initramfs.img && test -f /usr/share/plymouth/themes/kleinia/kleinia.plymouth && test -f /usr/share/glib-2.0/schemas/gschemas.compiled && test -x /usr/bin/resources && test -x /usr/libexec/resources/resources-kill && test -f /usr/share/applications/org.gnome.Resources.desktop && ! test -e /usr/share/applications/org.gnome.SystemMonitor.desktop && grep -q 'IMAGE_ID=kleinia' /usr/lib/os-release && echo "kleinia layer sanity OK ($KVER)"
