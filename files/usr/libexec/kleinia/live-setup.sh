@@ -22,9 +22,9 @@ if [ ! -d /home/liveuser ]; then
     cp -a /etc/skel/. /home/liveuser/ 2>/dev/null || true
 fi
 chown liveuser:liveuser /home 2>/dev/null || true
-# the skeleton also carries the visible Install Kleinia entry: the home copy
-# lands in ~liveuser/.local/share/applications, and the user data directory wins
-# over the NoDisplay system copy in /usr/share/applications
+# the skeleton also carries the visible Install Kleinia entry: it lands in
+# ~liveuser/.local/share/applications under its own desktop file ID, so the
+# hidden system copy in /usr/share/applications does not shadow it
 cp -a /usr/lib/kleinia/live-skel/. /home/liveuser/ 2>/dev/null || true
 chown -R liveuser:liveuser /home/liveuser
 chmod 700 /home/liveuser
@@ -68,4 +68,18 @@ cat > /etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf <<'GETTY'
 ExecStart=
 ExecStart=-/sbin/agetty --autologin root --keep-baud 115200,57600,38400,9600 ttyS0 $TERM
 GETTY
+
+# live-only desktop values: no blanking, no locking, installer in the dock.
+# The image keeps the keyfile under /usr/lib so that an installed system never
+# reads it; installing it here and recompiling the database is what makes the
+# values effective for the live session. Last on purpose: the steps above must
+# run even if dconf is unavailable.
+if ! install -D -m 0644 /usr/lib/kleinia/live-dconf/90-kleinia-live-session /etc/dconf/db/local.d/90-kleinia-live-session; then
+    echo "[kleinia-live] ERROR: failed to install the live dconf keyfile (expected a 0644 copy at /etc/dconf/db/local.d/90-kleinia-live-session from /usr/lib/kleinia/live-dconf/90-kleinia-live-session)" >&2
+    exit 1
+fi
+if ! dconf update; then
+    echo "[kleinia-live] ERROR: dconf update failed (expected /etc/dconf/db/local.d to compile into /etc/dconf/db/local with the live session keyfile included)" >&2
+    exit 1
+fi
 exit 0

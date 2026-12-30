@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Install Kleinia
-Comment=Install Kleinia 0.1 (Aloe)
-Exec=readymade
-Icon=io.kleinia.Installer
-Terminal=false
-Categories=System;
-StartupNotify=true

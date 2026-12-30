@@ -1,0 +1,21 @@
+# Live session values, installed by live-setup.sh at live boot only.
+# The install runs unattended for minutes, so the screen must neither blank nor
+# lock while the user is away from the keyboard, and the dock must carry the
+# Install Kleinia entry next to Firefox and Files.
+# The keyfile sits under /usr/lib instead of /etc/dconf/db/local.d because the
+# image's system-level database is exactly what an installed system reads: a
+# keyfile under /etc would ship screen locking, idle timeouts and the installer
+# favourite to every installed machine. live-setup.sh copies this file into
+# /etc/dconf/db/local.d at boot and runs `dconf update`, which both keeps the
+# values out of the image and orders them after 10-kleinia-desktop, whose
+# favourite-apps list this file overrides.
+
+[org/gnome/shell]
+favorite-apps=['org.mozilla.firefox.desktop', 'org.gnome.Nautilus.desktop', 'io.kleinia.Installer.desktop']
+
+[org/gnome/desktop/session]
+idle-delay=uint32 0
+
+[org/gnome/desktop/screensaver]
+lock-enabled=false
+idle-delay=uint32 0

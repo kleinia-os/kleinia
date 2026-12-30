@@ -1,0 +1,21 @@
+# Desktop appearance shared by the live session and an installed system.
+# The file is compiled into the system-level database /etc/dconf/db/local by
+# `dconf update` at image build time, and both boot paths read that database:
+# the installed system is this image, and the live session starts from it too.
+# Live-only session behaviour (blanking, locking) and the installer favourite
+# are not here; live-setup.sh installs those into the same directory at live
+# boot from /usr/lib/kleinia/live-dconf, so an installed system never reads
+# them.
+
+[org/gnome/shell]
+favorite-apps=['org.mozilla.firefox.desktop', 'org.gnome.Nautilus.desktop']
+# dconf values (not defaults) replace the gschema override entirely — this db
+# must re-list dash-to-dock and add schedmgr (its RPM is in the image and
+# kleinia-schedmgrd runs in both sessions)
+enabled-extensions=['dash-to-dock@micxgx.gmail.com', 'schedmgr@kleinia.io']
+disabled-extensions=['background-logo@fedorahosted.org']
+
+[org/gnome/shell/extensions/dash-to-dock]
+dock-fixed=true
+dock-position='BOTTOM'
+intellihide=false

@@ -3,7 +3,9 @@
 # Single source of truth: the kleinia-brand checkout (default: sibling
 # checkout ../kleinia-brand; override with KLEINIA_BRAND_KIT).
 # Regenerates: wallpapers, icons, fonts, fastfetch, plymouth theme, grub theme,
-# gschema override, fontconfig, /etc/default/grub, plymouthd.conf, os-release (0.1 Aloe).
+# gschema override, fontconfig, /etc/default/grub, plymouthd.conf, os-release (0.1 Aloe),
+# about-page wordmarks.
+# Requires ImageMagick (magick) to derive the about-page wordmarks from the kit.
 set -euo pipefail
 KIT="${KLEINIA_BRAND_KIT:-$(cd "$(dirname "$0")/.." && pwd)/../kleinia-brand/brand-kit/kleinia-brand-kit}"
 FILES="${KLEINIA_FILES_TREE:-$(cd "$(dirname "$0")/.." && pwd)/files}"
@@ -154,6 +156,23 @@ cp -a "$KIT"/logo/png/kleinia-mark-white-128.png "$FILES/usr/share/pixmaps/syste
 cp -a "$KIT"/logo/png/kleinia-mark-blue-512.png  "$FILES/usr/share/pixmaps/fedora-logo.png"
 cp -a "$KIT"/logo/png/kleinia-mark-blue-128.png  "$FILES/usr/share/pixmaps/fedora-logo-icon.png"
 
+# --- About page wordmark (Settings > About) ---
+# gnome-control-center 50 hardcodes the two paths below at build time: the light
+# theme loads fedora_logo_med.png, the dark theme loads fedora_whitelogo_med.png.
+# They are not theme assets, so both have to carry the wordmark.
+# The About page draws the pixmap unscaled, at its natural size, and the widget
+# is sized for the 279x80 canvas of the original file: a larger canvas pushes the
+# surrounding layout apart, so the canvas must stay exactly 279x80.
+# The wordmark is fitted by width (279px), which makes it 75px tall, and the
+# centered extent turns the remaining 5px into transparent margins (2px above,
+# 3px below).
+magick "$KIT"/logo/png/kleinia-wordmark-blue-1024.png \
+  -filter Lanczos -resize 279x80 -background none -gravity center -extent 279x80 \
+  -strip PNG32:"$FILES/usr/share/pixmaps/fedora_logo_med.png"
+magick "$KIT"/logo/png/kleinia-wordmark-white-1024.png \
+  -filter Lanczos -resize 279x80 -background none -gravity center -extent 279x80 \
+  -strip PNG32:"$FILES/usr/share/pixmaps/fedora_whitelogo_med.png"
+
 # --- GNOME defaults (gschema override; compiled at image build) ---
 cat > "$FILES/usr/share/glib-2.0/schemas/99_kleinia.gschema.override" <<'EOF'
 [org.gnome.desktop.background]
@@ -292,9 +311,9 @@ if [ ! -d /home/liveuser ]; then
     cp -a /etc/skel/. /home/liveuser/ 2>/dev/null || true
 fi
 chown liveuser:liveuser /home 2>/dev/null || true
-# the skeleton also carries the visible Install Kleinia entry: the home copy
-# lands in ~liveuser/.local/share/applications, and the user data directory wins
-# over the NoDisplay system copy in /usr/share/applications
+# the skeleton also carries the visible Install Kleinia entry: it lands in
+# ~liveuser/.local/share/applications under its own desktop file ID, so the
+# hidden system copy in /usr/share/applications does not shadow it
 cp -a /usr/lib/kleinia/live-skel/. /home/liveuser/ 2>/dev/null || true
 chown -R liveuser:liveuser /home/liveuser
 chmod 700 /home/liveuser
@@ -338,6 +357,20 @@ cat > /etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf <<'GETTY'
 ExecStart=
 ExecStart=-/sbin/agetty --autologin root --keep-baud 115200,57600,38400,9600 ttyS0 $TERM
 GETTY
+
+# live-only desktop values: no blanking, no locking, installer in the dock.
+# The image keeps the keyfile under /usr/lib so that an installed system never
+# reads it; installing it here and recompiling the database is what makes the
+# values effective for the live session. Last on purpose: the steps above must
+# run even if dconf is unavailable.
+if ! install -D -m 0644 /usr/lib/kleinia/live-dconf/90-kleinia-live-session /etc/dconf/db/local.d/90-kleinia-live-session; then
+    echo "[kleinia-live] ERROR: failed to install the live dconf keyfile (expected a 0644 copy at /etc/dconf/db/local.d/90-kleinia-live-session from /usr/lib/kleinia/live-dconf/90-kleinia-live-session)" >&2
+    exit 1
+fi
+if ! dconf update; then
+    echo "[kleinia-live] ERROR: dconf update failed (expected /etc/dconf/db/local.d to compile into /etc/dconf/db/local with the live session keyfile included)" >&2
+    exit 1
+fi
 exit 0
 
 EOF
@@ -410,9 +443,10 @@ EOF
 chmod 0755 "$FILES/usr/libexec/kleinia/live-install.sh"
 
 # --- ReadyMade installer desktop entry: a hidden system copy. The live session
-# --- gets the visible copy from the liveuser home skeleton further down, which
-# --- live-setup.sh copies into the home directory; the installed system shows
-# --- no installer entry ---
+# --- gets the visible Install Kleinia entry from the liveuser home skeleton
+# --- further down; that entry carries its own ID because the shell does not
+# --- let a home copy of this ID replace the hidden file. The installed system
+# --- shows no installer entry ---
 cat > "$FILES/usr/share/applications/readymade.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -426,8 +460,8 @@ StartupNotify=true
 StartupWMClass=com.fyralabs.Readymade
 NoDisplay=true
 EOF
-mkdir -p "$FILES/usr/lib/kleinia/live-skel/Desktop" "$FILES/usr/lib/kleinia/live-skel/.config/autostart" "$FILES/usr/lib/kleinia/live-skel/.local/share/applications"
-cat > "$FILES/usr/lib/kleinia/live-skel/.local/share/applications/readymade.desktop" <<'EOF'
+mkdir -p "$FILES/usr/lib/kleinia/live-skel/.config/autostart" "$FILES/usr/lib/kleinia/live-skel/.local/share/applications"
+cat > "$FILES/usr/lib/kleinia/live-skel/.local/share/applications/io.kleinia.Installer.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Install Kleinia
@@ -438,17 +472,6 @@ Terminal=false
 Categories=System;
 StartupNotify=true
 StartupWMClass=com.fyralabs.Readymade
-EOF
-cat > "$FILES/usr/lib/kleinia/live-skel/Desktop/readymade.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Install Kleinia
-Comment=Install Kleinia 0.1 (Aloe)
-Exec=readymade
-Icon=io.kleinia.Installer
-Terminal=false
-Categories=System;
-StartupNotify=true
 EOF
 cat > "$FILES/usr/lib/kleinia/live-skel/.config/autostart/readymade.desktop" <<'EOF'
 [Desktop Entry]
