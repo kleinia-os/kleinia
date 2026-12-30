@@ -1,7 +1,7 @@
 [org/gnome/login-screen]
 # GDM renders the logo at natural size, unscaled: the app icon SVG declares
-# 512x512 and buried the whole login prompt. Use the 74x128 brand mark that
-# brand-sync.sh lays down for exactly this chain instead.
+# 512x512 and buried the whole login prompt. This path carries the brand mark
+# as a 74x128 PNG instead, which the login prompt draws at that size.
 logo='/usr/share/pixmaps/system-logo-white.png'
 
 [org/gnome/desktop/background]
