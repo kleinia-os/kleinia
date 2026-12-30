@@ -298,9 +298,9 @@ build)
   # bluebuild downloads its recipe schemas when it sets up its validators,
   # a few seconds into the run and before any stage is built. A download
   # that fails there has cost nothing yet, so it is retried after a short
-  # pause and leaves the build cache alone; a failure of any other kind
-  # falls through to the cache reset below, which only helps when a
-  # package-manager cache mount is what broke the build.
+  # pause and leaves the build cache alone; any other failure gets one plain
+  # retry too. Clearing the build cache is not part of the retry: it discards
+  # every layer that did build, so a corrupt cache is fixed by hand.
   schema_download_failed() { grep -q "Failed to get schema from URL" "$bluebuild_log"; }
   build_ok=0
   for attempt in 1 2 3 4 5; do
@@ -313,8 +313,7 @@ build)
     break
   done
   if [ "$build_ok" = 0 ]; then
-    ts "RETRY 1/1: build failed — clearing package-manager cache mounts"
-    $S podman image prune --build-cache -f >/dev/null 2>&1 || true
+    ts "RETRY 1/1: build failed — retrying with the build cache kept"
     bluebuild_build
     ts "RETRY 1/1: SUCCEEDED"
   fi
