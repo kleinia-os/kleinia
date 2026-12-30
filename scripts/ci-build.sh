@@ -274,6 +274,10 @@ build)
   SRCROOT="${GITHUB_WORKSPACE:-$PWD}"
   export BB_SCHEMA_DIR="$SRCROOT/scripts/bluebuild-schemas"
   BUILD=/var/tmp/kleinia-build
+  # start from an empty context: `cp -a` into an existing directory merges,
+  # so a leftover $BUILD from an earlier run would keep every file that run
+  # had and hand it to the files module, which copies whole directories
+  $S rm -rf "$BUILD"
   mkdir -p "$BUILD"
   cp -a "$SRCROOT/files" "$SRCROOT/recipe.yml" "$BUILD/"
   cd "$BUILD"
