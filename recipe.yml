@@ -78,7 +78,7 @@ modules:
       - RUN fc-cache -f >/dev/null 2>&1 && glib-compile-schemas /usr/share/glib-2.0/schemas/
       - RUN dconf update
       # ReadyMade installer image catalog
-      - RUN mkdir -p /etc/bootc-installer && echo '{"images":[{"id":"kleinia","name":"Kleinia 0.1 (Aloe)","variants":[{"id":"kleinia","image":"ghcr.io/kleinia-os/kleinia:testing"}]}]}' > /etc/bootc-installer/images.json
+      - RUN mkdir -p /etc/bootc-installer && echo '{"images":[{"id":"kleinia","name":"Kleinia 0.1 (Aloe)","variants":[{"id":"kleinia","image":"ghcr.io/kleinia-os/kleinia:aloe"}]}]}' > /etc/bootc-installer/images.json
       # upstream base (floating tag) started shipping gnome-tour, which
       # hijacks the live session with a Fedora-branded welcome window
       - RUN rpm -e --nodeps gnome-tour 2>/dev/null || true
@@ -224,6 +224,12 @@ modules:
         # for the desktop application's D-Bus management plane.
         - kleinia-llmgw.socket
         - kleinia-llmgw.service
+
+  # ---- 7c. image version: ci-build.sh fills the placeholder in its build copy;
+  # ---- up here so a new version leaves every heavy layer cached ----
+  - type: containerfile
+    snippets:
+      - RUN sed -i 's/^IMAGE_VERSION=.*/IMAGE_VERSION=@IMAGE_VERSION@/' /usr/lib/os-release
 
   # ---- 8. final sanity gate ----
   - type: containerfile

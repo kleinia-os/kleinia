@@ -1,8 +1,8 @@
 [install]
 allowed_installtypes = ["wholedisk"]
 copy_mode = "bootc"
-bootc_imgref = "containers-storage:ghcr.io/kleinia-os/kleinia:testing"
-bootc_target_imgref = "ghcr.io/kleinia-os/kleinia:testing"
+bootc_imgref = "containers-storage:ghcr.io/kleinia-os/kleinia:aloe"
+bootc_target_imgref = "ghcr.io/kleinia-os/kleinia:aloe"
 
 [distro]
 name = "Kleinia 0.1 (Aloe)"

@@ -2,7 +2,7 @@
 # Kleinia guided installer — installs the running (live) system to a target disk
 # via the native bootc path. Interactive by default; --auto DISK for CI.
 set -euo pipefail
-REG=ghcr.io/kleinia-os/kleinia:testing
+REG=ghcr.io/kleinia-os/kleinia:aloe
 EMBEDDED="containers-storage:$REG"
 
 banner() { printf '\n\033[1;38;2;61;99;255m== %s ==\033[0m\n' "$1"; }

@@ -223,10 +223,10 @@ VERSION="$MILESTONE ($DISPLAY_CN)"
 VERSION_CODENAME=$CODENAME
 LOGO=kleinia
 ANSI_COLOR="38;2;61;99;255"
-HOME_URL="https://github.com/kleinia"
-DOCUMENTATION_URL="https://github.com/kleinia"
-BUG_REPORT_URL="https://github.com/kleinia/issues"
-SUPPORT_URL="https://github.com/kleinia"
+HOME_URL="https://kleinia.io"
+DOCUMENTATION_URL="https://docs.kleinia.io"
+BUG_REPORT_URL="https://github.com/kleinia-os/kleinia/issues"
+SUPPORT_URL="https://docs.kleinia.io/project/help/"
 EOF
 
 echo "== vendored: $(find $FILES/usr -type f | wc -l) files, $(du -sh $FILES/usr | cut -f1), IMAGE_VERSION=$IMGVER =="
@@ -399,7 +399,7 @@ cat > "$FILES/usr/libexec/kleinia/live-install.sh" <<'EOF'
 # Kleinia guided installer — installs the running (live) system to a target disk
 # via the native bootc path. Interactive by default; --auto DISK for CI.
 set -euo pipefail
-REG=ghcr.io/kleinia-os/kleinia:testing
+REG=ghcr.io/kleinia-os/kleinia:aloe
 EMBEDDED="containers-storage:$REG"
 
 banner() { printf '\n\033[1;38;2;61;99;255m== %s ==\033[0m\n' "$1"; }
