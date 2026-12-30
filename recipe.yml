@@ -162,7 +162,19 @@ modules:
   - type: containerfile
     snippets:
       - RUN mkdir -p /boot/efi && cp -ra /usr/lib/efi/*/*/EFI /boot/efi/ && find /usr/lib/efi -name gcdx64.efi -exec cp -an {} /boot/efi/EFI/fedora/ \; && mkdir -p /boot/grub2/fonts && cp /usr/share/grub/unicode.pf2 /boot/grub2/fonts/ && ls /boot/efi/EFI/fedora/shimx64.efi /boot/efi/EFI/fedora/gcdx64.efi /boot/efi/EFI/fedora/mmx64.efi /boot/grub2/fonts/unicode.pf2 /usr/share/grub/unicode.pf2 /usr/lib/grub/i386-pc > /dev/null && echo EFI-CHAIN-OK
-      - RUN rm -rf /usr/lib/firmware/nvidia /usr/lib/firmware/amdgpu /usr/lib/firmware/i915 /usr/lib/firmware/mediatek /usr/lib/firmware/qcom 2>/dev/null; KVER=$(ls /usr/lib/modules | head -1) && dracut --force --no-hostonly --add ostree --add dmsquash-live --add-drivers "virtio_blk virtio_pci virtio_scsi virtio_console virtio_gpu virtio_net" /usr/lib/modules/$KVER/initramfs.img "$KVER"
+      # The GPU and wireless firmware directories under /usr/lib/firmware stay
+      # complete: the distribution packages amd-gpu-firmware, nvidia-gpu-firmware
+      # and intel-gpu-firmware register them in the rpm database, so removing them
+      # only makes `rpm -V` report missing files and leaves i915 without its DMC
+      # and GuC firmware, falling back to execlist scheduling with no display and
+      # render power management.
+      # The GPU drivers stay out of the initramfs: udev loads them from
+      # /usr/lib/modules once the root filesystem is mounted, so the initramfs
+      # does not carry the whole graphics module set. The early boot screen
+      # (Plymouth) may come up at a lower resolution, which is accepted.
+      # virtio_gpu remains in the initramfs so the installation medium shows a
+      # picture in virtual machines.
+      - RUN KVER=$(ls /usr/lib/modules | head -1) && dracut --force --no-hostonly --add ostree --add dmsquash-live --omit-drivers "i915 xe amdgpu radeon nouveau nvidia nvidia_modeset nvidia_uvm nvidia_drm" --add-drivers "virtio_blk virtio_pci virtio_scsi virtio_console virtio_gpu virtio_net" /usr/lib/modules/$KVER/initramfs.img "$KVER"
 
   # ---- 7. external RPM components (most volatile inputs — top of the stack
   # ---- so merges don't invalidate anything below): installer + agent
@@ -203,5 +215,7 @@ modules:
     snippets:
       # negative assertions: the files module copies whole directories into the
       # image, so a stale build context shows up here as files that no module of
-      # this recipe ever creates
-      - RUN test -x /usr/bin/readymade && test -x /usr/bin/llmgwd && test -x /usr/bin/llmgwctl && test -x /usr/bin/schedmgrd && test -x /usr/bin/schedmgr && test -x /usr/bin/widentd && test -x /usr/bin/wident && test -x /usr/bin/scx_agent && test -x /usr/bin/scx_bpfland && test -x /usr/bin/iox_none && test -x /usr/bin/cax_fifo && test -x /usr/bin/winc && test -f /usr/lib/kleinia/wident/rules.d/00-core.json && test -e /usr/lib64/libpipewire-0.3.so.0 && test -f /usr/lib/udev/rules.d/60-kleinia-bus1.rules && test -f /usr/lib/sysusers.d/kleinia-bus1.conf && test -f /usr/share/kleinia/policies.manifest && KVER=$(ls /usr/lib/modules | head -1) && test -f /usr/lib/modules/$KVER/vmlinuz && test -f /usr/lib/modules/$KVER/initramfs.img && test -f /usr/share/plymouth/themes/kleinia/kleinia.plymouth && test -f /usr/share/glib-2.0/schemas/gschemas.compiled && test -x /usr/bin/resources && test -x /usr/libexec/resources/resources-kill && test -f /usr/share/applications/org.gnome.Resources.desktop && ! test -e /usr/share/applications/org.gnome.SystemMonitor.desktop && ! test -e /usr/share/applications/kleinia-install.desktop && ! test -e /usr/bin/kleinia-installer && ! test -e /usr/lib/kleinia/live-skel/Desktop/kleinia-install.desktop && ! test -e /etc/calamares && ! test -e /usr/lib64/calamares && ! test -e /usr/share/calamares && ! test -e /usr/lib/kleinia/live-skel/.config/autostart/kleinia-xhost.desktop && ! test -e /etc/containers/registries.conf.d/90-kleinia-internal.conf && grep -q 'IMAGE_ID=kleinia' /usr/lib/os-release && echo "kleinia layer sanity OK ($KVER)"
+      # this recipe ever creates. The GPU and wireless firmware directories are
+      # the opposite case: the distribution firmware packages register them, so
+      # every one of them must still be there or they are silently broken.
+      - RUN test -x /usr/bin/readymade && test -x /usr/bin/llmgwd && test -x /usr/bin/llmgwctl && test -x /usr/bin/schedmgrd && test -x /usr/bin/schedmgr && test -x /usr/bin/widentd && test -x /usr/bin/wident && test -x /usr/bin/scx_agent && test -x /usr/bin/scx_bpfland && test -x /usr/bin/iox_none && test -x /usr/bin/cax_fifo && test -x /usr/bin/winc && test -f /usr/lib/kleinia/wident/rules.d/00-core.json && test -e /usr/lib64/libpipewire-0.3.so.0 && test -f /usr/lib/udev/rules.d/60-kleinia-bus1.rules && test -f /usr/lib/sysusers.d/kleinia-bus1.conf && test -f /usr/share/kleinia/policies.manifest && KVER=$(ls /usr/lib/modules | head -1) && test -f /usr/lib/modules/$KVER/vmlinuz && test -f /usr/lib/modules/$KVER/initramfs.img && test -f /usr/share/plymouth/themes/kleinia/kleinia.plymouth && test -f /usr/share/glib-2.0/schemas/gschemas.compiled && test -x /usr/bin/resources && test -x /usr/libexec/resources/resources-kill && test -f /usr/share/applications/org.gnome.Resources.desktop && ! test -e /usr/share/applications/org.gnome.SystemMonitor.desktop && ! test -e /usr/share/applications/kleinia-install.desktop && ! test -e /usr/bin/kleinia-installer && ! test -e /usr/lib/kleinia/live-skel/Desktop/kleinia-install.desktop && ! test -e /etc/calamares && ! test -e /usr/lib64/calamares && ! test -e /usr/share/calamares && ! test -e /usr/lib/kleinia/live-skel/.config/autostart/kleinia-xhost.desktop && ! test -e /etc/containers/registries.conf.d/90-kleinia-internal.conf && grep -q 'IMAGE_ID=kleinia' /usr/lib/os-release && for d in i915 amdgpu nvidia mediatek qcom; do test -d /usr/lib/firmware/$d || { echo "missing firmware directory at /usr/lib/firmware/$d" >&2; exit 1; }; done && echo "kleinia layer sanity OK ($KVER)"
