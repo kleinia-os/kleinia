@@ -1,0 +1,22 @@
+[Unit]
+Description=Kleinia default hostname on installed systems
+# Separate from kleinia-firstboot.service on purpose: that unit only runs in the
+# live session (ConditionPathExists=/run/initramfs/live) and its main work is
+# restoring SELinux labels of state created after the image was built, with the
+# live hostname as a side effect. This unit owns the installed system's default
+# name, so a change on one side cannot break the other.
+ConditionPathExists=!/run/initramfs/live
+ConditionPathExists=!/etc/hostname
+# the name is derived from /etc/machine-id, so that file has to exist first
+After=local-fs.target systemd-machine-id-setup.service
+# the name must be final before it is announced or shown: avahi publishes it on
+# mDNS and two machines with the same name collide there, and the login screen
+# and session read it at startup
+Before=display-manager.service avahi-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kleinia/default-hostname.sh
+
+[Install]
+WantedBy=multi-user.target

@@ -126,6 +126,9 @@ modules:
     system:
       enabled:
         - kleinia-firstboot.service
+        # installed systems get a default name; the unit is conditioned out of
+        # the live session and off systems that already have /etc/hostname
+        - kleinia-default-hostname.service
         - kleinia-live-password.service
         - kleinia-live-setup.service
         - kleinia-autosetup.service

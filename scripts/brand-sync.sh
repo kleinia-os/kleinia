@@ -213,8 +213,11 @@ EOF
 echo "== vendored: $(find $FILES/usr -type f | wc -l) files, $(du -sh $FILES/usr | cut -f1), IMAGE_VERSION=$IMGVER =="
 
 # --- firstboot fixups: SELinux restorecon of late-created state + default hostname
-#     (bootc/ostree drops image /etc/hostname at install; labels of files created
-#      post-install by tooling need restoring in real boot context)
+#     (an image /etc/hostname does not reach an installed system: the build
+#      container treats /etc/hostname as a bind mount point and the commit
+#      carries no such file, so the generated unit writes the live default
+#      itself; labels of files created post-install by tooling need restoring in
+#      real boot context)
 mkdir -p "$FILES/usr/libexec/kleinia" "$FILES/etc/systemd/system"
 cat > "$FILES/usr/libexec/kleinia/firstboot.sh" <<'EOF'
 #!/bin/bash
