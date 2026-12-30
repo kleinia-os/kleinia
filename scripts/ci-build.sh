@@ -306,8 +306,12 @@ build)
   # stamped in the last layer of the recipe, so a new version never
   # invalidates the cached layers below it
   IMAGE_VERSION="44.$(date -u +%Y%m%d).$GITHUB_RUN_ID"
-  sed -i "s/@IMAGE_VERSION@/$IMAGE_VERSION/" "$BUILD/recipe.yml"
-  summary "image_version=$IMAGE_VERSION"
+  # the identity of the files tree, stamped into a layer ahead of the files
+  # module: podman does not key that module's cache on the mounted tree, so
+  # without it a build can reuse the files layer of an older run
+  FILES_HASH=$(cd "$BUILD" && find files -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+  sed -i "s/@IMAGE_VERSION@/$IMAGE_VERSION/; s/@FILES_HASH@/$FILES_HASH/g" "$BUILD/recipe.yml"
+  summary "image_version=$IMAGE_VERSION" "files_tree=$FILES_HASH"
   cd "$BUILD"
   # warm up the recipe schemas once, serially and with retries: the
   # builder downloads all of them in parallel on every run with a short
