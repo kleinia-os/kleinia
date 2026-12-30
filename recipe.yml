@@ -6,6 +6,12 @@ name: kleinia
 description: Kleinia — Agentic Linux with custom ACB kernel, GNOME desktop and agent userspace
 
 base-image: ghcr.io/ublue-os/silverblue-main
+# the build tool is not part of the image; it only runs while assembling it
+blue-build-tag: none
+# module scripts bind-mount nushell for their own run, so it stays out of /usr
+nushell-version: none
+# signing uses the distribution cosign package, whose files the bundled one breaks
+cosign-version: none
 image-version: "44"
 
 alt-tags:
