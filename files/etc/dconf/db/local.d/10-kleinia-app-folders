@@ -19,7 +19,10 @@
 # such as Utility also match applications that belong on the top level here,
 # while an explicit list keeps each folder to exactly the entries below. IDs
 # that are not installed are ignored, and any application named in no folder
-# stays on the top level of the grid.
+# stays on the top level of the grid. An ID that resolves to a hidden entry is
+# ignored as well: readymade.desktop is NoDisplay in /usr/share/applications on
+# an installed system, while the live session resolves the same ID to a visible
+# copy in the liveuser home directory, which is the Install Kleinia entry.
 #
 # Folder names are literal strings and do not follow the session language
 # (translate=false); the shell only translates the symbolic names of the two
@@ -33,7 +36,7 @@ folder-children=['Kleinia', 'Utilities', 'SystemTools']
 [org/gnome/desktop/app-folders/folders/Kleinia]
 name='Kleinia'
 translate=false
-apps=['io.kleinia.SchedMgr.desktop', 'kleinia-install.desktop']
+apps=['io.kleinia.SchedMgr.desktop', 'io.kleinia.ModelGateway.desktop', 'io.kleinia.Workloads.desktop', 'readymade.desktop']
 
 [org/gnome/desktop/app-folders/folders/Utilities]
 name='Utilities'

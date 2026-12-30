@@ -292,6 +292,9 @@ if [ ! -d /home/liveuser ]; then
     cp -a /etc/skel/. /home/liveuser/ 2>/dev/null || true
 fi
 chown liveuser:liveuser /home 2>/dev/null || true
+# the skeleton also carries the visible Install Kleinia entry: the home copy
+# lands in ~liveuser/.local/share/applications, and the user data directory wins
+# over the NoDisplay system copy in /usr/share/applications
 cp -a /usr/lib/kleinia/live-skel/. /home/liveuser/ 2>/dev/null || true
 chown -R liveuser:liveuser /home/liveuser
 chmod 700 /home/liveuser
@@ -308,10 +311,6 @@ AutomaticLoginEnable=True
 AutomaticLogin=liveuser
 GDM
 touch /var/lib/gnome-initial-setup-done
-
-# surface the live-only installer entry: /var/lib/kleinia takes precedence in
-# XDG_DATA_DIRS, overriding the NoDisplay system copy in /usr/share/applications
-systemctl set-environment "XDG_DATA_DIRS=/var/lib/kleinia:/usr/local/share:/usr/share"
 
 # surface the embedded payload store: the ISO embeds the kleinia image inside the
 # squashfs (/var/lib/containers/storage, populated by image-builder's payload step),
@@ -410,9 +409,10 @@ echo "Remove the installation medium and reboot:  systemctl reboot"
 EOF
 chmod 0755 "$FILES/usr/libexec/kleinia/live-install.sh"
 
-# --- ReadyMade installer desktop entries: a hidden system copy plus the
-# --- live-only visible copy under /var/lib/kleinia/applications (surfaced
-# --- via XDG_DATA_DIRS by live-setup.sh; the installed system shows nothing) ---
+# --- ReadyMade installer desktop entry: a hidden system copy. The live session
+# --- gets the visible copy from the liveuser home skeleton further down, which
+# --- live-setup.sh copies into the home directory; the installed system shows
+# --- no installer entry ---
 cat > "$FILES/usr/share/applications/readymade.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -426,8 +426,8 @@ StartupNotify=true
 StartupWMClass=com.fyralabs.Readymade
 NoDisplay=true
 EOF
-mkdir -p "$FILES/var/lib/kleinia/applications"
-cat > "$FILES/var/lib/kleinia/applications/readymade.desktop" <<'EOF'
+mkdir -p "$FILES/usr/lib/kleinia/live-skel/Desktop" "$FILES/usr/lib/kleinia/live-skel/.config/autostart" "$FILES/usr/lib/kleinia/live-skel/.local/share/applications"
+cat > "$FILES/usr/lib/kleinia/live-skel/.local/share/applications/readymade.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Install Kleinia
@@ -439,7 +439,6 @@ Categories=System;
 StartupNotify=true
 StartupWMClass=com.fyralabs.Readymade
 EOF
-mkdir -p "$FILES/usr/lib/kleinia/live-skel/Desktop" "$FILES/usr/lib/kleinia/live-skel/.config/autostart"
 cat > "$FILES/usr/lib/kleinia/live-skel/Desktop/readymade.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application

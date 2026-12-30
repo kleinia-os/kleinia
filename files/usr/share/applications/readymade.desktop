@@ -8,7 +8,8 @@ Terminal=false
 Categories=System;
 StartupNotify=true
 StartupWMClass=com.fyralabs.Readymade
-# hidden system copy: the live environment surfaces a visible copy from
-# /var/lib/kleinia/applications (see live-setup.sh); the installed system
-# shows no installer entry
+# hidden system copy: the live session gets a visible copy of this entry from
+# the liveuser home skeleton, /usr/lib/kleinia/live-skel/.local/share/applications/,
+# which live-setup.sh copies into the home directory and which wins over this
+# file; the installed system shows no installer entry
 NoDisplay=true

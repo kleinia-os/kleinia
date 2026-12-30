@@ -22,6 +22,9 @@ if [ ! -d /home/liveuser ]; then
     cp -a /etc/skel/. /home/liveuser/ 2>/dev/null || true
 fi
 chown liveuser:liveuser /home 2>/dev/null || true
+# the skeleton also carries the visible Install Kleinia entry: the home copy
+# lands in ~liveuser/.local/share/applications, and the user data directory wins
+# over the NoDisplay system copy in /usr/share/applications
 cp -a /usr/lib/kleinia/live-skel/. /home/liveuser/ 2>/dev/null || true
 chown -R liveuser:liveuser /home/liveuser
 chmod 700 /home/liveuser
@@ -38,10 +41,6 @@ AutomaticLoginEnable=True
 AutomaticLogin=liveuser
 GDM
 touch /var/lib/gnome-initial-setup-done
-
-# surface the live-only installer entry: /var/lib/kleinia takes precedence in
-# XDG_DATA_DIRS, overriding the NoDisplay system copy in /usr/share/applications
-systemctl set-environment "XDG_DATA_DIRS=/var/lib/kleinia:/usr/local/share:/usr/share"
 
 # surface the embedded payload store: the ISO embeds the kleinia image inside the
 # squashfs (/var/lib/containers/storage, populated by image-builder's payload step),
