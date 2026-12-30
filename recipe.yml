@@ -37,7 +37,7 @@ stages:
         snippets:
           - RUN mkdir -p /etc/flatpak/installations.d /usr/lib/flatpak && printf '[Installation "kleinia"]\nPath=/usr/lib/flatpak\n' > /etc/flatpak/installations.d/kleinia.conf
           - RUN flatpak remote-add --installation=kleinia --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          - RUN flatpak install -y --installation=kleinia --noninteractive flathub org.mozilla.firefox org.onlyoffice.desktopeditors org.gnome.Loupe io.github.celluloid_player.Celluloid org.gnome.gitlab.somas.Apostrophe com.mattjakeman.ExtensionManager io.github.flattool.Warehouse com.github.tchx84.Flatseal
+          - RUN flatpak install -y --installation=kleinia --noninteractive flathub org.mozilla.firefox org.onlyoffice.desktopeditors org.gnome.Loupe io.github.celluloid_player.Celluloid com.mattjakeman.ExtensionManager io.github.flattool.Warehouse com.github.tchx84.Flatseal
 
 modules:
   # Layer order = change frequency, ascending: volatile inputs (installer,
@@ -133,7 +133,7 @@ modules:
         - kleinia-live-setup.service
         - kleinia-autosetup.service
 
-  # ---- 4. preinstalled Flatpaks + devtools (built in their own stages; 8
+  # ---- 4. preinstalled Flatpaks + devtools (built in their own stages; 7
   # ---- apps on 2 runtimes, read-only /usr/lib/flatpak — live, offline and
   # ---- installed systems all get them; user installs keep /var/lib/flatpak.
   # ---- Heavy, rarely-changing: kept low so volatile layers above never

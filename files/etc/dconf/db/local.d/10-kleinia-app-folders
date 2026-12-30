@@ -41,7 +41,7 @@ apps=['io.kleinia.SchedMgr.desktop', 'io.kleinia.ModelGateway.desktop', 'io.klei
 [org/gnome/desktop/app-folders/folders/Utilities]
 name='Utilities'
 translate=false
-apps=['org.gnome.Papers.desktop', 'org.gnome.Snapshot.desktop', 'org.gnome.gitlab.somas.Apostrophe.desktop', 'org.gnome.DiskUtility.desktop']
+apps=['org.gnome.Papers.desktop', 'org.gnome.Snapshot.desktop', 'org.gnome.DiskUtility.desktop']
 
 [org/gnome/desktop/app-folders/folders/SystemTools]
 name='System Tools'
