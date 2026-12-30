@@ -10,6 +10,10 @@ on:
         description: Also build, smoke-test and publish the ISO
         type: boolean
         default: false
+      pin_iso:
+        description: Release candidate - keep this ISO in the archive until unpinned
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['files/**', 'recipe.yml', 'artifacts.yml', 'scripts/**', 'keys/**']
@@ -25,7 +29,7 @@ env:
   KLN_ARTIFACT_REGISTRY: ${{ vars.KLN_ARTIFACT_REGISTRY || 'ghcr.io/kleinia-os' }}
   KLN_REGISTRY: ${{ vars.KLN_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
   ISO_LOCAL_DIR: ${{ vars.ISO_LOCAL_DIR || '' }}
-  ISO_PAYLOAD_REF: ${{ vars.ISO_PAYLOAD_REF || 'ghcr.io/kleinia-os/kleinia:testing' }}
+  ISO_PAYLOAD_REF: ${{ vars.ISO_PAYLOAD_REF || 'ghcr.io/kleinia-os/kleinia:aloe' }}
   http_proxy: ${{ vars.KLN_HTTP_PROXY || '' }}
   https_proxy: ${{ vars.KLN_HTTPS_PROXY || '' }}
   no_proxy: ${{ vars.KLN_NO_PROXY || 'localhost,127.0.0.1' }}
@@ -38,6 +42,8 @@ jobs:
   image:
     runs-on: [self-hosted, kln-build]
     timeout-minutes: 120
+    outputs:
+      digest: ${{ steps.sign.outputs.digest }}
     steps:
       - uses: actions/checkout@v5
 
@@ -58,6 +64,7 @@ jobs:
         run: bash scripts/ci-build.sh push
 
       - name: Sign image
+        id: sign
         env:
           KLN_COSIGN_KEY: ${{ secrets.KLN_COSIGN_KEY }}
           KLN_COSIGN_PASSWORD: ${{ secrets.KLN_COSIGN_PASSWORD }}
@@ -88,6 +95,8 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Build ISO
+        env:
+          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
         run: bash scripts/ci-build.sh iso-build
 
       - name: Sign checksums
@@ -101,6 +110,8 @@ jobs:
         run: ISO_DIR="$KLN_WORK/out" bash scripts/ci-smoke.sh
 
       - name: Archive ISO
+        env:
+          ISO_PIN: ${{ inputs.pin_iso }}
         run: bash scripts/ci-build.sh iso-archive
 
       - name: Report

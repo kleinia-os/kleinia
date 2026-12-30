@@ -1,8 +1,10 @@
 name: promote
-# Promote a local-archived testing ISO to a public release on R2
-# (dl.kleinia.io): verify the archive, re-sign under the release name,
-# upload immutable, verify over HTTPS, then flip releases.json (the switch
-# point, written last). Bucket lock is applied manually by an admin.
+# Publish a locally archived testing ISO and the image it was made from:
+# the image to ghcr.io, the ISO to R2 (dl.kleinia.io). Nothing is rebuilt.
+# With set_latest off this is a rehearsal: the version is published but no
+# installed system and no page on kleinia.io points at it. With set_latest
+# on, kleinia:<slug> and then releases.json move to it, last.
+# Bucket lock is applied manually by an admin.
 #
 # The release environment holds the R2 credentials — a required reviewer
 # must approve every run. CI never touches R2.
@@ -13,13 +15,18 @@ on:
         description: Source CI run id (in the local ISO archive)
         required: true
       version:
-        description: Release version (e.g. 0.1)
+        description: Release version (0.1), or a rehearsal version (0.0-test)
         required: true
+      set_latest:
+        description: Go live - point updates and kleinia.io downloads at this version
+        type: boolean
+        default: false
       codename:
-        description: Codename (e.g. Aloe)
+        description: Codename
         required: true
+        default: Aloe
       slug:
-        description: Slug (defaults to the lowercased codename)
+        description: Slug and update tag (defaults to the lowercased codename)
         required: false
         default: ''
       channel:
@@ -30,28 +37,37 @@ on:
         description: Base recorded in releases.json
         required: false
         default: 'Fedora 44'
-      image:
-        description: Container image ref recorded in releases.json (empty to omit)
-        required: false
-        default: ''
+
+permissions:
+  contents: read
+  packages: write   # publish the image to ghcr.io with the workflow token
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+env:
+  http_proxy: ${{ vars.KLN_HTTP_PROXY || '' }}
+  https_proxy: ${{ vars.KLN_HTTPS_PROXY || '' }}
+  no_proxy: ${{ vars.KLN_NO_PROXY || 'localhost,127.0.0.1' }}
 
 jobs:
   promote:
     runs-on: [self-hosted, kln-iso]
     environment: release
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
 
-      - name: Promote ISO
+      - name: Publish image and ISO
         env:
           PROMOTE_RUN: ${{ inputs.run_id }}
           PROMOTE_VERSION: ${{ inputs.version }}
+          PROMOTE_SET_LATEST: ${{ inputs.set_latest }}
           PROMOTE_CODENAME: ${{ inputs.codename }}
           PROMOTE_SLUG: ${{ inputs.slug }}
           PROMOTE_CHANNEL: ${{ inputs.channel }}
           PROMOTE_BASE: ${{ inputs.base }}
-          PROMOTE_IMAGE: ${{ inputs.image }}
           ISO_LOCAL_DIR: ${{ vars.ISO_LOCAL_DIR }}
           R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
           R2_BUCKET: ${{ vars.R2_BUCKET }}
@@ -59,6 +75,9 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          KLN_REGISTRY_USER: ${{ secrets.KLN_REGISTRY_USER }}
+          KLN_REGISTRY_PASSWORD: ${{ secrets.KLN_REGISTRY_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           export TOOLS="${KLN_CACHE:-/srv/kleinia-cache}/tools"
           bash scripts/ci-build.sh iso-promote
@@ -68,5 +87,5 @@ jobs:
         run: |
           {
             echo "### promote (run $GITHUB_RUN_ID)"
-            cat /var/tmp/kleinia-ci/step-iso-promote.txt 2>/dev/null
-          } | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+            sed 's/^/- /' /var/tmp/kleinia-ci/step-iso-promote.txt 2>/dev/null
+          } >> "$GITHUB_STEP_SUMMARY" || true

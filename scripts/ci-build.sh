@@ -16,7 +16,7 @@
 #   iso-build    generic-ISO + unsigned SHA256SUMS                no secrets
 #   iso-sign     GPG-signed SHA256SUMS + public keys              OP_SERVICE_ACCOUNT_TOKEN
 #   iso-archive  copy the release set to ISO_LOCAL_DIR            no secrets
-#   iso-promote  promote a local ISO to R2 (dl.kleinia.io)        OP token + R2_* (release env)
+#   iso-promote  publish a local ISO (R2) and its image (ghcr.io)  OP token + R2_* (release env)
 #
 # Environment:
 #   KLN_ARTIFACT_REGISTRY  pull source for manifest images (default ghcr.io/kleinia-os)
@@ -31,8 +31,12 @@
 #   ISO_LOCAL_DIR          local ISO archive (iso-archive target, iso-promote
 #                          source); unset -> archive SKIPPED
 #   ISO_PAYLOAD_REF        public payload ref embedded in the ISO
+#   IMAGE_DIGEST           digest the image job pushed; iso-build uses exactly it
+#   ISO_PIN                "true" keeps this ISO out of the archive pruning
 #   PROMOTE_*              release metadata for iso-promote (RUN, VERSION,
-#                          CODENAME, SLUG, CHANNEL, BASE, IMAGE)
+#                          CODENAME, SLUG, CHANNEL, BASE); PROMOTE_SET_LATEST=true
+#                          moves the public pointers, anything else is a rehearsal
+#   KLN_PUBLIC_REGISTRY    where releases are published (default ghcr.io/kleinia-os)
 #   R2_ENDPOINT / R2_BUCKET / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY
 #                          R2 (S3 API) config — promote only; CI never touches R2
 #   R2_PUBLIC_BASE_URL     public base (default https://dl.kleinia.io), verified
@@ -55,7 +59,8 @@ REG="${KLN_REGISTRY:-ghcr.io/${GITHUB_REPOSITORY_OWNER:-kleinia-os}}"
 ART_REG="${KLN_ARTIFACT_REGISTRY:-ghcr.io/kleinia-os}"
 IMG="kleinia"
 CHANNEL_TAG="dev"
-ISO_PAYLOAD_REF="${ISO_PAYLOAD_REF:-ghcr.io/kleinia-os/kleinia:testing}"
+ISO_PAYLOAD_REF="${ISO_PAYLOAD_REF:-ghcr.io/kleinia-os/kleinia:aloe}"
+PUB_REG="${KLN_PUBLIC_REGISTRY:-ghcr.io/kleinia-os}"
 RELEASE_DIR="${RELEASE_DIR:-/srv/kleinia-ci/out}"
 GPG_FPR="665F21AB4C310F7E24421224662D88E6EFACD4B0"
 VAULT="KleiniaOS"
@@ -115,12 +120,13 @@ tools_bootstrap() { # pinned, checksummed op + cosign into $TOOLS
 # tmpfs key staging + guaranteed cleanup
 KEYS=""
 cleanup() {
-  if [ -n "$KEYS" ]; then shred -u "$KEYS"/* 2>/dev/null || true; rm -rf "$KEYS"; fi
+  if [ -n "$KEYS" ]; then find "$KEYS" -type f -exec shred -u {} + 2>/dev/null || true; rm -rf "$KEYS"; fi
   [ -n "${TOOLS:-}" ] && pkill -f "$TOOLS/op" 2>/dev/null || true
   return 0
 }
+keys_dir() { [ -n "$KEYS" ] || { KEYS=$(mktemp -d /dev/shm/kleinia-ci-keys.XXXXXX); chmod 700 "$KEYS"; }; }
 keys_stage_cosign() {
-  KEYS=$(mktemp -d /dev/shm/kleinia-ci-keys.XXXXXX); chmod 700 "$KEYS"
+  keys_dir
   if [ -n "${KLN_COSIGN_KEY:-}" ]; then
     printf '%s\n' "$KLN_COSIGN_KEY" > "$KEYS/cosign.key"
     printf '%s' "${KLN_COSIGN_PASSWORD:-}" > "$KEYS/cosign.pass"
@@ -138,20 +144,20 @@ keys_stage_cosign() {
     op document get "cosign.pub" --vault "$VAULT" --force --output "$KEYS/cosign.pub"
   fi
   [ -s "$KEYS/cosign.pass" ] || { echo "FATAL: empty cosign passphrase"; exit 2; }
-  chmod 600 "$KEYS"/* 2>/dev/null || true
+  find "$KEYS" -maxdepth 1 -type f -exec chmod 600 {} +
   ts "cosign keys staged"
 }
 keys_stage_gpg() {
   [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] || { echo "FATAL: OP_SERVICE_ACCOUNT_TOKEN not provided (GPG keys are vault-only)"; exit 2; }
   export OP_SERVICE_ACCOUNT_TOKEN
-  KEYS=$(mktemp -d /dev/shm/kleinia-ci-keys.XXXXXX); chmod 700 "$KEYS"
+  keys_dir
   op read "op://$VAULT/GPG Release Key passphrase/password" > "$KEYS/gpg.pass"
   op document get "gpg-subkey-secret.asc" --vault "$VAULT" --force --output "$KEYS/gpg-subkey.asc"
   op document get "gpg-public.asc"        --vault "$VAULT" --force --output "$KEYS/gpg-public.asc"
   export GNUPGHOME="$KEYS/gnupg"; mkdir -m 700 -p "$GNUPGHOME"
   gpg --batch --import "$KEYS/gpg-subkey.asc" 2>/dev/null
   gpg --list-secret-keys --with-colons | grep -q "^ssb" || { echo "FATAL: GPG subkey import failed"; exit 2; }
-  chmod 600 "$KEYS"/* 2>/dev/null || true
+  find "$KEYS" -maxdepth 1 -type f -exec chmod 600 {} +
   ts "GPG keys staged"
 }
 
@@ -222,6 +228,23 @@ r2_env() {
   export RCLONE_CONFIG_R2_ACL=private
 }
 
+sums_iso() { awk '$2 ~ /^kleinia-testing-.*\.iso$/{print $2; exit}' "$1" 2>/dev/null || true; }
+
+# digest of a published ref as an anonymous client sees it; empty when the
+# tag is missing or the package is not public
+anon_digest() { # anon_digest <registry/path/image> <tag-or-digest>
+  local host="${1%%/*}" path="${1#*/}" scheme=http hdr=() token
+  if [ "$host" = ghcr.io ]; then
+    scheme=https
+    token=$(curl -sS --max-time 30 "https://ghcr.io/token?scope=repository:$path:pull" | jq -r '.token // empty') || return 0
+    [ -n "$token" ] || return 0
+    hdr=(-H "Authorization: Bearer $token")
+  fi
+  curl -sSI --max-time 30 "${hdr[@]}" -H "Accept: $OCI_ACCEPT" "$scheme://$host/v2/$path/manifests/$2" \
+    | awk 'NR==1 && $2!=200{exit} tolower($1)=="docker-content-digest:"{gsub(/\r/,"");print $2}' || true
+}
+OCI_ACCEPT='application/vnd.oci.image.manifest.v1+json,application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.v2+json,application/vnd.docker.distribution.manifest.list.v2+json'
+
 case "$MODE" in
 # ===========================================================================
 prepare)
@@ -280,6 +303,11 @@ build)
   $S rm -rf "$BUILD"
   mkdir -p "$BUILD"
   cp -a "$SRCROOT/files" "$SRCROOT/recipe.yml" "$BUILD/"
+  # stamped in the last layer of the recipe, so a new version never
+  # invalidates the cached layers below it
+  IMAGE_VERSION="44.$(date -u +%Y%m%d).$GITHUB_RUN_ID"
+  sed -i "s/@IMAGE_VERSION@/$IMAGE_VERSION/" "$BUILD/recipe.yml"
+  summary "image_version=$IMAGE_VERSION"
   cd "$BUILD"
   # warm up the recipe schemas once, serially and with retries: the
   # builder downloads all of them in parallel on every run with a short
@@ -372,6 +400,7 @@ sign)
   cosign verify "${COSIGN_OPTS[@]}" --key "$KEYS/cosign.pub" --insecure-ignore-tlog \
     "$REG/$IMG@$DIGEST" && ts "signature verified (digest-pinned)"
   summary "image_signed=$REG/$IMG@$DIGEST"
+  [ -z "${GITHUB_OUTPUT:-}" ] || echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
   step_ok
   ;;
 
@@ -382,7 +411,15 @@ iso-build)
   # always pull: a stale local tag silently shipped an outdated payload
   # into the ISO (the exists-check was a network-outage guard; the registry
   # is local zot, pulling is cheap)
-  $S podman pull $(registry_opts "$REG") "$REG/$IMG:$CHANNEL_TAG"
+  if [ -n "${IMAGE_DIGEST:-}" ]; then
+    # exactly the image this run built and signed, whatever :dev is by now
+    $S podman pull $(registry_opts "$REG") "$REG/$IMG@$IMAGE_DIGEST"
+    $S podman tag "$REG/$IMG@$IMAGE_DIGEST" "$REG/$IMG:$CHANNEL_TAG"
+  else
+    $S podman pull $(registry_opts "$REG") "$REG/$IMG:$CHANNEL_TAG"
+    IMAGE_DIGEST=$($S podman image inspect --format '{{.Digest}}' "$REG/$IMG:$CHANNEL_TAG")
+  fi
+  ts "payload digest: $IMAGE_DIGEST"
   # the ISO carries the public payload name
   $S podman tag "$REG/$IMG:$CHANNEL_TAG" "$ISO_PAYLOAD_REF"
   OUTDIR=/var/tmp/iso-ci-$GITHUB_RUN_ID
@@ -407,11 +444,18 @@ iso-build)
   ISO_NAME="kleinia-testing-$(date -u +%Y%m%d-%H%M)-r$GITHUB_RUN_ID.iso"
   $S install -m 0644 "$ISO" "$RELEASE_DIR/$ISO_NAME"
   REL=/var/tmp/kleinia-rel-$GITHUB_RUN_ID; rm -rf "$REL"; mkdir -p "$REL"; cd "$REL"
-  printf '%s  %s\n' "$HASH" "$ISO_NAME" > SHA256SUMS
+  # what this ISO was made from; listed in SHA256SUMS, so the signature
+  # covers it and promote can trust the digest it publishes
+  META="META-$GITHUB_RUN_ID.json"
+  jq -n --arg run "$GITHUB_RUN_ID" --arg commit "${GITHUB_SHA:-}" --arg iso "$ISO_NAME" \
+        --arg image "$REG/$IMG" --arg digest "$IMAGE_DIGEST" --arg payload "$ISO_PAYLOAD_REF" \
+        '{run:$run, commit:$commit, iso:$iso, image:$image, digest:$digest, payload:$payload}' > "$META"
+  { printf '%s  %s\n' "$HASH" "$ISO_NAME"; sha256sum "$META"; } > SHA256SUMS
+  $S install -m 0644 "$META" "$RELEASE_DIR/$META"
   $S install -m 0644 SHA256SUMS "$RELEASE_DIR/SHA256SUMS-$GITHUB_RUN_ID"
   echo "$ISO_NAME" > "$OUT/iso-name-$GITHUB_RUN_ID"
   echo "$HASH"    > "$OUT/iso-hash-$GITHUB_RUN_ID"
-  summary "iso_sha256=$HASH" "iso_path=$RELEASE_DIR/$ISO_NAME" "payload=$ISO_PAYLOAD_REF"
+  summary "iso_sha256=$HASH" "iso_path=$RELEASE_DIR/$ISO_NAME" "payload=$ISO_PAYLOAD_REF" "image_digest=$IMAGE_DIGEST"
   step_ok
   ;;
 
@@ -447,10 +491,13 @@ iso-archive)
     summary "iso_archived=skipped (no local dir)"
     exit 0
   fi
-  ISO=$(ls "$RELEASE_DIR"/kleinia-testing-*-r"$GITHUB_RUN_ID".iso 2>/dev/null | head -1)
-  [ -n "$ISO" ] || { echo "FATAL: no ISO for run $GITHUB_RUN_ID in $RELEASE_DIR (did iso-build run?)"; exit 2; }
+  # by the checksum list, not by run id: re-running a job keeps the run id and
+  # leaves a second ISO with the same one
+  ISO="$RELEASE_DIR/$(sums_iso "$RELEASE_DIR/SHA256SUMS-$GITHUB_RUN_ID")"
+  [ -f "$ISO" ] || { echo "FATAL: no ISO for run $GITHUB_RUN_ID in $RELEASE_DIR (did iso-build run?)"; exit 2; }
   $S install -d "$ISO_LOCAL_DIR"
   for f in "$ISO" \
+           "$RELEASE_DIR/META-$GITHUB_RUN_ID.json" \
            "$RELEASE_DIR/SHA256SUMS-$GITHUB_RUN_ID" \
            "$RELEASE_DIR/SHA256SUMS-$GITHUB_RUN_ID.asc" \
            "$RELEASE_DIR/kleinia-release.pub" \
@@ -468,12 +515,15 @@ iso-archive)
   $S ln -sfn "$NAME"                          "$ISO_LOCAL_DIR/latest.iso"
   $S ln -sfn "SHA256SUMS-$GITHUB_RUN_ID"      "$ISO_LOCAL_DIR/latest.SHA256SUMS"
   $S ln -sfn "SHA256SUMS-$GITHUB_RUN_ID.asc"  "$ISO_LOCAL_DIR/latest.SHA256SUMS.asc"
-  # keep the newest 5 sets (names sort by embedded UTC date; promote may lag
-  # several builds behind); ~4G per ISO
-  ls -1 "$ISO_LOCAL_DIR"/kleinia-testing-*.iso 2>/dev/null | sort | head -n -5 \
+  [ "${ISO_PIN:-false}" != true ] || { $S touch "$ISO_LOCAL_DIR/PIN-$GITHUB_RUN_ID"; ts "pinned r$GITHUB_RUN_ID"; }
+  # keep the newest 5 sets (names sort by embedded UTC date) plus every
+  # pinned one; remove PIN-<run> to release a set. ~4G per ISO
+  ls -1 "$ISO_LOCAL_DIR"/kleinia-testing-*.iso 2>/dev/null | sort \
+    | while read -r iso; do rid=${iso##*-r}; [ -e "$ISO_LOCAL_DIR/PIN-${rid%.iso}" ] || echo "$iso"; done \
+    | head -n -5 \
     | while read -r old; do
         rid=${old##*-r}; rid=${rid%.iso}
-        $S rm -f "$old" "$ISO_LOCAL_DIR/SHA256SUMS-$rid" "$ISO_LOCAL_DIR/SHA256SUMS-$rid.asc"
+        $S rm -f "$old" "$ISO_LOCAL_DIR/META-$rid.json" "$ISO_LOCAL_DIR/SHA256SUMS-$rid" "$ISO_LOCAL_DIR/SHA256SUMS-$rid.asc"
         ts "pruned $(basename "$old") (keep newest 5)"
       done
   summary "iso_archived=$ISO_LOCAL_DIR/$NAME" "latest=$ISO_LOCAL_DIR/latest.iso"
@@ -486,87 +536,186 @@ iso-archive)
 
 # ===========================================================================
 iso-promote)
-  # Promote a local-archived ISO to a public release on R2 (dl.kleinia.io):
-  # verify the archive -> rename to the release name -> re-sign SHA256SUMS
-  # -> upload (immutable) -> verify over HTTPS -> update releases.json last
-  # (the switch point). Bucket lock is applied manually by an admin
-  # afterwards; CI credentials cannot modify lock rules.
+  # Publish a local-archived ISO and the image it was made from:
+  #   1. verify the archive (GPG signature, sha256, image digest)
+  #   2. image  -> $PUB_REG/kleinia:<version>, same digest, signed
+  #   3. ISO    -> R2 <version>/, re-signed under the release name
+  #   4. verify both the way a user gets them: over HTTPS, anonymously
+  #   5. PROMOTE_SET_LATEST=true only: move kleinia:<slug> (what installed
+  #      systems update from), then releases.json (what kleinia.io serves)
+  # Without step 5 nothing points at the version: that is the rehearsal.
+  # Re-running after a failure continues with whatever is already published,
+  # and stops if the published content differs. The bucket lock is applied
+  # by an admin afterwards; CI credentials cannot modify lock rules.
   trap cleanup EXIT
   for v in R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY \
            PROMOTE_RUN PROMOTE_VERSION PROMOTE_CODENAME ISO_LOCAL_DIR; do
     [ -n "${!v:-}" ] || { echo "FATAL: $v not set (promote is explicit; it does not skip)"; exit 2; }
   done
-  command -v rclone >/dev/null || { echo "FATAL: rclone not installed on the runner"; exit 2; }
-  command -v jq >/dev/null       || { echo "FATAL: jq not installed on the runner"; exit 2; }
+  for c in rclone jq skopeo; do
+    command -v "$c" >/dev/null || { echo "FATAL: $c not installed on the runner"; exit 2; }
+  done
   PROMOTE_SLUG="${PROMOTE_SLUG:-$(echo "$PROMOTE_CODENAME" | tr '[:upper:]' '[:lower:]')}"
   PROMOTE_CHANNEL="${PROMOTE_CHANNEL:-preview}"
   PROMOTE_BASE="${PROMOTE_BASE:-Fedora 44}"
+  SET_LATEST="${PROMOTE_SET_LATEST:-false}"
   ARCH="x86_64"
   VER="$PROMOTE_VERSION"
+  [[ "$PROMOTE_RUN" =~ ^[0-9]+$ ]] || { echo "FATAL: run id must be a number: $PROMOTE_RUN"; exit 2; }
+  [[ "$PROMOTE_SLUG" =~ ^[a-z][a-z0-9]*$ ]] || { echo "FATAL: bad slug: $PROMOTE_SLUG"; exit 2; }
+  [[ "$VER" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-[a-z0-9]+)?$ ]] || { echo "FATAL: bad version: $VER"; exit 2; }
+  if [ "$SET_LATEST" = true ] && [[ "$VER" = *-* ]]; then
+    echo "FATAL: $VER is a rehearsal version; it cannot become the latest release"; exit 2
+  fi
   ISO_NAME="kleinia-$VER-$PROMOTE_SLUG-$ARCH.iso"
   BASE_URL="${R2_PUBLIC_BASE_URL:-https://dl.kleinia.io}"
+  PUB="$PUB_REG/$IMG"
   r2_env
 
   ts "--- locate r$PROMOTE_RUN in the local archive ---"
-  ISO=$(ls "$ISO_LOCAL_DIR"/kleinia-testing-*-r"$PROMOTE_RUN".iso 2>/dev/null | head -1)
-  [ -n "$ISO" ] || { echo "FATAL: no ISO for run $PROMOTE_RUN in $ISO_LOCAL_DIR"; exit 2; }
   SUMS="$ISO_LOCAL_DIR/SHA256SUMS-$PROMOTE_RUN"; ASC="$SUMS.asc"
+  META="$ISO_LOCAL_DIR/META-$PROMOTE_RUN.json"
   [ -f "$SUMS" ] && [ -f "$ASC" ] || { echo "FATAL: archived checksums/signature missing for r$PROMOTE_RUN"; exit 2; }
+  ISO="$ISO_LOCAL_DIR/$(sums_iso "$SUMS")"
+  [ -f "$ISO" ] || { echo "FATAL: no ISO for run $PROMOTE_RUN in $ISO_LOCAL_DIR"; exit 2; }
+  [ -f "$META" ] || { echo "FATAL: $META missing: this ISO predates image tracking, build a new candidate"; exit 2; }
+  # keep the source set until someone removes the pin
+  $S touch "$ISO_LOCAL_DIR/PIN-$PROMOTE_RUN"
 
   ts "--- verify the archive ---"
   tools_bootstrap
   keys_stage_gpg
-  HASH=$(sha256sum "$ISO" | awk '{print $1}')
-  TESTING_NAME=$(basename "$ISO")
-  grep -q "^$HASH  $TESTING_NAME$" "$SUMS" || { echo "FATAL: recomputed sha256 does not match the archived SHA256SUMS"; exit 2; }
   gpg --verify "$ASC" "$SUMS" >/dev/null 2>&1 || { echo "FATAL: archived SHA256SUMS.asc fails GPG verification"; exit 2; }
+  HASH=$(sha256sum "$ISO" | awk '{print $1}')
+  grep -qxF "$HASH  $(basename "$ISO")" "$SUMS" || { echo "FATAL: recomputed sha256 does not match the archived SHA256SUMS"; exit 2; }
+  grep -qxF "$(sha256sum "$META" | awk '{print $1}')  $(basename "$META")" "$SUMS" \
+    || { echo "FATAL: $(basename "$META") does not match the archived SHA256SUMS"; exit 2; }
+  DIGEST=$(jq -r .digest "$META"); SRC_IMAGE=$(jq -r .image "$META"); PAYLOAD=$(jq -r .payload "$META")
+  [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "FATAL: no usable image digest in $META"; exit 2; }
+  # the update address is baked into the image: a candidate built for another
+  # one would install systems that never see this release's updates
+  [ "$PAYLOAD" = "$PUB:$PROMOTE_SLUG" ] || { echo "FATAL: installed systems would follow $PAYLOAD, not $PUB:$PROMOTE_SLUG"; exit 2; }
+  ts "source: $SRC_IMAGE@$DIGEST (commit $(jq -r .commit "$META"))"
 
-  ts "--- re-sign under the release name ($ISO_NAME) ---"
   REL=/var/tmp/kleinia-promote-$GITHUB_RUN_ID; rm -rf "$REL"; mkdir -p "$REL"
-  printf '%s  %s\n' "$HASH" "$ISO_NAME" > "$REL/SHA256SUMS"
-  gpg --batch --yes --pinentry-mode loopback \
-      --passphrase "$(cat "$KEYS/gpg.pass")" \
-      --local-user "$GPG_FPR" --armor --detach-sign "$REL/SHA256SUMS"
-
-  ts "--- upload $VER/ (immutable) ---"
   DST="r2:$R2_BUCKET/$VER"
-  # version directories are immutable: first client-side gate (bucket lock is the hard one)
-  if runas rclone lsf "$DST/" --max-depth 1 2>/dev/null | grep -q .; then
-    echo "FATAL: $DST already exists (releases are immutable)"; exit 2
+
+  ts "--- check what $VER already has ---"
+  # listing errors are fatal: an unreachable bucket must not look empty
+  runas rclone lsf "r2:$R2_BUCKET" > "$REL/bucket.txt"
+  UPLOAD=1
+  if grep -qxF "$VER/" "$REL/bucket.txt"; then
+    runas rclone lsf "$DST/" > "$REL/version.txt"
+    runas rclone cat "$DST/SHA256SUMS" > "$REL/SHA256SUMS" 2>/dev/null || true
+    runas rclone cat "$DST/SHA256SUMS.asc" > "$REL/SHA256SUMS.asc" 2>/dev/null || true
+    if grep -qxF "$HASH  $ISO_NAME" "$REL/SHA256SUMS" && [ -s "$REL/SHA256SUMS.asc" ] \
+       && grep -qxF "$ISO_NAME" "$REL/version.txt"; then
+      ts "$VER/ already holds this ISO, not uploading again"; UPLOAD=0
+    else
+      echo "FATAL: $DST exists with other or incomplete content (releases are immutable)."
+      echo "       If an earlier run was interrupted and $VER/ is not locked, purge it and re-run."
+      exit 2
+    fi
   fi
-  UPFLAGS=(--s3-chunk-size 64M --s3-upload-concurrency 8
-           --header-upload "Cache-Control: public, max-age=31536000, immutable")
-  runas rclone copyto "$ISO" "$DST/$ISO_NAME" --immutable \
-    "${UPFLAGS[@]}" --header-upload "Content-Type: application/x-iso9660-image"
-  runas rclone copyto "$REL/SHA256SUMS"     "$DST/SHA256SUMS"     --immutable "${UPFLAGS[@]}"
-  runas rclone copyto "$REL/SHA256SUMS.asc" "$DST/SHA256SUMS.asc" --immutable "${UPFLAGS[@]}"
+
+  ts "--- publish the image as $PUB:$VER ---"
+  keys_stage_cosign
+  PUSER="${KLN_PUBLIC_USER:-${GITHUB_REPOSITORY_OWNER:-kleinia-os}}"; PPASS="${KLN_PUBLIC_PASSWORD:-${GITHUB_TOKEN:-}}"
+  [ -n "$PPASS" ] || { echo "FATAL: no credentials for $PUB_REG (GITHUB_TOKEN with packages: write)"; exit 2; }
+  # one auth file for both registries, removed with the keys
+  AUTH="$KEYS/config.json"
+  jq -n --arg h "${PUB_REG%%/*}" --arg a "$(printf '%s:%s' "$PUSER" "$PPASS" | base64 -w0)" '{auths:{($h):{auth:$a}}}' > "$AUTH"
+  if [ -n "${KLN_REGISTRY_USER:-}" ] && [ -n "${KLN_REGISTRY_PASSWORD:-}" ]; then
+    jq --arg h "${SRC_IMAGE%%/*}" --arg a "$(printf '%s:%s' "$KLN_REGISTRY_USER" "$KLN_REGISTRY_PASSWORD" | base64 -w0)" \
+      '.auths += {($h):{auth:$a}}' "$AUTH" > "$AUTH.new" && mv "$AUTH.new" "$AUTH"
+  fi
+  chmod 600 "$AUTH"
+  tls() { [ "${1%%/*}" = ghcr.io ] && echo true || echo false; }
+  pub_digest() { # digest behind a published tag, or empty; errors are fatal
+    local tags
+    if ! tags=$(skopeo list-tags --authfile "$AUTH" --tls-verify="$(tls "$PUB")" "docker://$PUB" 2>"$REL/tags.err"); then
+      # a package that was never pushed reads as unknown/denied; the push
+      # itself then reports a real permission problem
+      grep -qiE 'name.unknown|not known|not found|denied' "$REL/tags.err" && return 0
+      cat "$REL/tags.err" >&2; return 1
+    fi
+    jq -e --arg t "$1" '.Tags | index($t) != null' <<<"$tags" >/dev/null || return 0
+    skopeo inspect --authfile "$AUTH" --tls-verify="$(tls "$PUB")" --format '{{.Digest}}' "docker://$PUB:$1"
+  }
+  copy_image() { # copy_image <src-ref> <dst-tag>: byte-identical, digest kept
+    skopeo copy --authfile "$AUTH" --preserve-digests --retry-times 3 \
+      --src-tls-verify="$(tls "$1")" --dest-tls-verify="$(tls "$PUB")" "docker://$1" "docker://$PUB:$2"
+  }
+  HAVE=$(pub_digest "$VER")
+  case "$HAVE" in
+    "")        copy_image "$SRC_IMAGE@$DIGEST" "$VER" ;;
+    "$DIGEST") ts "$PUB:$VER already holds this image" ;;
+    *)         echo "FATAL: $PUB:$VER already exists as $HAVE (releases are immutable)"; exit 2 ;;
+  esac
+  [ "$(pub_digest "$VER")" = "$DIGEST" ] || { echo "FATAL: $PUB:$VER does not resolve to $DIGEST after the push"; exit 2; }
+  COSIGN_OPTS=(); [ "$(tls "$PUB")" = true ] || COSIGN_OPTS=(--allow-insecure-registry)
+  COSIGN_PASSWORD="$(cat "$KEYS/cosign.pass")" DOCKER_CONFIG="$KEYS" \
+    cosign sign "${COSIGN_OPTS[@]}" --key "$KEYS/cosign.key" \
+      --signing-config "$TOOLS/signing-config-notlog.json" -y "$PUB@$DIGEST"
+  DOCKER_CONFIG="$KEYS" cosign verify "${COSIGN_OPTS[@]}" --key "$KEYS/cosign.pub" \
+    --insecure-ignore-tlog "$PUB@$DIGEST" >/dev/null
+  ts "$PUB:$VER signed and verified ($DIGEST)"
+
+  if [ "$UPLOAD" = 1 ]; then
+    ts "--- re-sign under the release name ($ISO_NAME) ---"
+    printf '%s  %s\n' "$HASH" "$ISO_NAME" > "$REL/SHA256SUMS"
+    gpg --batch --yes --pinentry-mode loopback \
+        --passphrase "$(cat "$KEYS/gpg.pass")" \
+        --local-user "$GPG_FPR" --armor --detach-sign "$REL/SHA256SUMS"
+    ts "--- upload $VER/ (immutable) ---"
+    UPFLAGS=(--s3-chunk-size 64M --s3-upload-concurrency 8
+             --header-upload "Cache-Control: public, max-age=31536000, immutable")
+    runas rclone copyto "$ISO" "$DST/$ISO_NAME" --immutable \
+      "${UPFLAGS[@]}" --header-upload "Content-Type: application/x-iso9660-image"
+    runas rclone copyto "$REL/SHA256SUMS"     "$DST/SHA256SUMS"     --immutable "${UPFLAGS[@]}"
+    runas rclone copyto "$REL/SHA256SUMS.asc" "$DST/SHA256SUMS.asc" --immutable "${UPFLAGS[@]}"
+  fi
 
   ts "--- verify over HTTPS ($BASE_URL/$VER/) ---"
   curl -fsSL "$BASE_URL/$VER/SHA256SUMS" -o "$REL/remote-SHA256SUMS"
   curl -fsSL "$BASE_URL/$VER/SHA256SUMS.asc" -o "$REL/remote-SHA256SUMS.asc"
   gpg --verify "$REL/remote-SHA256SUMS.asc" "$REL/remote-SHA256SUMS" >/dev/null 2>&1 \
     || { echo "FATAL: remote SHA256SUMS.asc fails GPG verification"; exit 2; }
-  grep -q "^$HASH  $ISO_NAME$" "$REL/remote-SHA256SUMS" || { echo "FATAL: remote SHA256SUMS content mismatch"; exit 2; }
+  grep -qxF "$HASH  $ISO_NAME" "$REL/remote-SHA256SUMS" || { echo "FATAL: remote SHA256SUMS content mismatch"; exit 2; }
   REMOTE_HASH=$(curl -fsSL "$BASE_URL/$VER/$ISO_NAME" | sha256sum | awk '{print $1}')
   [ "$REMOTE_HASH" = "$HASH" ] || { echo "FATAL: public ISO sha256 mismatch (downloaded: $REMOTE_HASH)"; exit 2; }
 
-  ts "--- update releases.json (switch point, written last) ---"
-  runas rclone cat "r2:$R2_BUCKET/releases.json" > "$REL/releases.json" 2>/dev/null \
-    || printf '{"latest": null, "releases": []}\n' > "$REL/releases.json"
+  ts "--- check anonymous access to $PUB:$VER ---"
+  if [ "$(anon_digest "$PUB" "$VER")" = "$DIGEST" ]; then
+    ts "anyone can pull $PUB:$VER"
+  elif [ "$SET_LATEST" = true ]; then
+    echo "FATAL: $PUB:$VER cannot be pulled anonymously; make the package public, then re-run"; exit 2
+  else
+    echo "::warning::$PUB:$VER cannot be pulled anonymously yet; make the package public before the release"
+  fi
+
+  ts "--- prepare releases.json ---"
+  if grep -qxF releases.json "$REL/bucket.txt"; then
+    runas rclone cat "r2:$R2_BUCKET/releases.json" > "$REL/releases.json"
+  else
+    printf '{"latest": null, "releases": []}\n' > "$REL/releases.json"
+  fi
   SIZE=$(stat -c %s "$ISO")
   python3 - "$REL/releases.json" "$VER" "$PROMOTE_CODENAME" "$PROMOTE_SLUG" \
-      "$PROMOTE_CHANNEL" "$PROMOTE_BASE" "$PROMOTE_IMAGE" "$ISO_NAME" "$HASH" "$SIZE" \
+      "$PROMOTE_CHANNEL" "$PROMOTE_BASE" "$PUB:$PROMOTE_SLUG" "$ISO_NAME" "$HASH" "$SIZE" \
       > "$REL/releases.new.json" <<'PY'
 import datetime, json, sys
 (path, ver, codename, slug, channel, base, image, iso, sha, size) = sys.argv[1:11]
 doc = json.load(open(path))
+old = next((r for r in doc.get("releases", []) if r.get("version") == ver), {})
 entry = {
     "version": ver,
     "codename": codename,
     "slug": slug,
-    "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
+    "date": old.get("date") or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
     "channel": channel,
     "base": base,
+    "image": image,
     "artifacts": [{
         "arch": "x86_64",
         "kind": "iso",
@@ -578,20 +727,29 @@ entry = {
     "checksums": f"{ver}/SHA256SUMS",
     "signature": f"{ver}/SHA256SUMS.asc",
 }
-if image:
-    entry["image"] = image
 doc["releases"] = [r for r in doc.get("releases", []) if r.get("version") != ver] + [entry]
 doc["latest"] = ver
 json.dump(doc, sys.stdout, indent=2)
 print()
 PY
-  jq . "$REL/releases.new.json" >/dev/null || { echo "FATAL: generated releases.json is invalid"; exit 2; }
+  jq . "$REL/releases.new.json"
+  summary "version=$VER ($ISO_NAME)" "source_run=$PROMOTE_RUN" "sha256=$HASH" \
+          "url=$BASE_URL/$VER/$ISO_NAME" "image=$PUB:$VER@$DIGEST"
+
+  if [ "$SET_LATEST" != true ]; then
+    ts "REHEARSAL: $PUB:$PROMOTE_SLUG and releases.json left untouched"
+    summary "mode=rehearsal (public pointers unchanged)"
+    step_ok
+    exit 0
+  fi
+
+  ts "--- move the public pointers ---"
+  copy_image "$PUB@$DIGEST" "$PROMOTE_SLUG"
+  [ "$(anon_digest "$PUB" "$PROMOTE_SLUG")" = "$DIGEST" ] || { echo "FATAL: $PUB:$PROMOTE_SLUG does not serve $DIGEST"; exit 2; }
   runas rclone copyto "$REL/releases.new.json" "r2:$R2_BUCKET/releases.json" \
     --header-upload "Cache-Control: public, max-age=60"
-  summary "release_promoted=$VER ($ISO_NAME)" "source_run=$PROMOTE_RUN" \
-          "sha256=$HASH" "url=$BASE_URL/$VER/$ISO_NAME" \
-          "manifest=$BASE_URL/releases.json"
-  ts "NEXT (manual, admin): npx wrangler@4 r2 bucket lock add $R2_BUCKET ${VER//./-} $VER/ --retention-indefinite"
+  summary "mode=release" "updates=$PUB:$PROMOTE_SLUG" "manifest=$BASE_URL/releases.json"
+  ts "NEXT (manual, admin): npx wrangler@4 r2 bucket lock add $R2_BUCKET v${VER//./-} $VER/ --retention-indefinite"
   step_ok
   ;;
 
