@@ -20,11 +20,13 @@
 # while an explicit list keeps each folder to exactly the entries below. IDs
 # that are not installed are ignored, and any application named in no folder
 # stays on the top level of the grid. An ID that resolves to a hidden entry is
-# ignored as well. The Install Kleinia entry of the live session is therefore
+# ignored as well. The Install Kleinia entry of the live session is
 # io.kleinia.Installer.desktop, a file with its own ID in the liveuser home
 # skeleton: the shell does not let a home copy that reuses the ID of the
 # NoDisplay system file replace it, so the live entry must carry an ID of its
-# own. An installed system has neither file and shows no installer entry.
+# own. No folder lists it: the live session pins it to the dock, and the shell
+# shows a dock favourite nowhere in the grid. An installed system has neither
+# the file nor the dock entry and shows no installer entry.
 #
 # Folder names are literal strings and do not follow the session language
 # (translate=false); the shell only translates the symbolic names of the two
@@ -38,7 +40,7 @@ folder-children=['Kleinia', 'Utilities', 'SystemTools']
 [org/gnome/desktop/app-folders/folders/Kleinia]
 name='Kleinia'
 translate=false
-apps=['io.kleinia.SchedMgr.desktop', 'io.kleinia.ModelGateway.desktop', 'io.kleinia.Workloads.desktop', 'io.kleinia.Installer.desktop']
+apps=['io.kleinia.SchedMgr.desktop', 'io.kleinia.ModelGateway.desktop', 'io.kleinia.Workloads.desktop']
 
 [org/gnome/desktop/app-folders/folders/Utilities]
 name='Utilities'

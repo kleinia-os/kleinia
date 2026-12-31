@@ -10,8 +10,8 @@ StartupNotify=true
 StartupWMClass=com.fyralabs.Readymade
 # hidden system copy. The live session gets a visible entry from the liveuser
 # home skeleton, /usr/lib/kleinia/live-skel/.local/share/applications/, which
-# live-setup.sh copies into the home directory. That entry uses its own ID,
-# io.kleinia.Installer.desktop, because the shell does not let a home copy that
-# reuses this ID replace the hidden file here. An installed system shows no
-# installer entry.
+# live-setup.sh copies into the home directory and the live session pins to
+# the dock. That entry uses its own ID, io.kleinia.Installer.desktop, because
+# the shell does not let a home copy that reuses this ID replace the hidden
+# file here. An installed system shows no installer entry.
 NoDisplay=true
