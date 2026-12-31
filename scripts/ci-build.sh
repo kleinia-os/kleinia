@@ -672,7 +672,9 @@ iso-promote)
         --passphrase "$(cat "$KEYS/gpg.pass")" \
         --local-user "$GPG_FPR" --armor --detach-sign "$REL/SHA256SUMS"
     ts "--- upload $VER/ (immutable) ---"
-    UPFLAGS=(--s3-chunk-size 64M --s3-upload-concurrency 8
+    # a 5.8 GB upload prints nothing on its own; a one-line throughput
+    # summary every 30 seconds keeps the run log alive while it goes
+    UPFLAGS=(--s3-chunk-size 64M --s3-upload-concurrency 8 --stats 30s --stats-one-line
              --header-upload "Cache-Control: public, max-age=31536000, immutable")
     runas rclone copyto "$ISO" "$DST/$ISO_NAME" --immutable \
       "${UPFLAGS[@]}" --header-upload "Content-Type: application/x-iso9660-image"
