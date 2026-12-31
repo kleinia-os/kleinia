@@ -55,10 +55,13 @@ install -D -m 0644 "$KIT/icon/kleinia-app-icon.svg" \
 # --- brand fonts (OFL-1.1) and the license text shipped next to them ---
 install -d -m 0755 "$FILES/usr/share/fonts/kleinia"
 install -m 0644 "$KIT"/typography/fonts/*/*.ttf "$FILES/usr/share/fonts/kleinia/"
-# both families are OFL-1.1; the tree keeps one OFL.txt beside the fonts and
-# takes the Inter Tight copy of it
+# both families are OFL-1.1 and each ships its own license text: the two
+# copies differ in the copyright line, so each family keeps the one that
+# names its authors
 install -D -m 0644 "$KIT/typography/fonts/InterTight/OFL.txt" \
-    "$FILES/usr/share/fonts/kleinia/OFL.txt"
+    "$FILES/usr/share/fonts/kleinia/OFL-InterTight.txt"
+install -D -m 0644 "$KIT/typography/fonts/JetBrainsMono/OFL.txt" \
+    "$FILES/usr/share/fonts/kleinia/OFL-JetBrainsMono.txt"
 
 # --- fastfetch logo and its config ---
 install -D -m 0644 "$KIT/system/fastfetch/kleinia.txt" "$FILES/usr/share/fastfetch/logos/kleinia.txt"
