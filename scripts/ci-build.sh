@@ -259,6 +259,9 @@ PY
 }
 
 r2_env() {
+  # rclone is configured entirely through these variables; without this it
+  # looks for ~/.config/rclone/rclone.conf and logs a NOTICE on every call
+  export RCLONE_CONFIG=/dev/null
   export RCLONE_CONFIG_R2_TYPE=s3
   export RCLONE_CONFIG_R2_PROVIDER=Cloudflare
   export RCLONE_CONFIG_R2_ENDPOINT="$R2_ENDPOINT"
@@ -473,6 +476,10 @@ iso-build)
   # the ISO carries the public payload name
   $S podman tag "$REG/$IMG:$CHANNEL_TAG" "$ISO_PAYLOAD_REF"
   OUTDIR=/var/tmp/iso-ci-$GITHUB_RUN_ID
+  # each ISO job leaves about 5.9 GB under /var/tmp/iso-ci-<run id>; the
+  # finished ISO goes to the archive, so every such directory but this run's
+  # is stale and can go
+  $S find /var/tmp -maxdepth 1 -type d -name 'iso-ci-*' ! -name "iso-ci-$GITHUB_RUN_ID" -exec rm -rf {} +
   $S rm -rf "$OUTDIR"; mkdir -p "$OUTDIR"
   build_iso() {
     $S image-builder build \
