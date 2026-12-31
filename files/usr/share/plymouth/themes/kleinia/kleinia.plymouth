@@ -7,8 +7,18 @@ ModuleName=two-step
 Font=JetBrains Mono 12
 TitleFont=Inter Tight 30
 ImageDir=/usr/share/plymouth/themes/kleinia
+# The two-step module places every element at
+# (screen size - element size) * alignment, so an alignment is the share of
+# the leftover space above the element, not a share of the screen. The brand
+# mark is a fixed 110x190 bitmap (ImageDir/watermark.png) whose bottom edge
+# therefore lands at 0.42*screen + 0.58*190 = 110 px above 0.42 of the screen:
+# 446 px on a 800 px screen, 564 px on a 1080 px one. The passphrase dialog is
+# a 35 px entry with its prompt label 10 px below it, and it has to clear that
+# edge, which .382 did not: the entry sat across the mark. .62 leaves 28 px of
+# clearance at 1280x800 and 84 px at 1920x1080; the gap grows with the screen
+# because the mark keeps its pixel size while the alignment scales.
 DialogHorizontalAlignment=.5
-DialogVerticalAlignment=.382
+DialogVerticalAlignment=.62
 TitleHorizontalAlignment=.5
 TitleVerticalAlignment=.382
 HorizontalAlignment=.5
