@@ -681,12 +681,17 @@ iso-promote)
   fi
 
   ts "--- verify over HTTPS ($BASE_URL/$VER/) ---"
-  curl -fsSL "$BASE_URL/$VER/SHA256SUMS" -o "$REL/remote-SHA256SUMS"
-  curl -fsSL "$BASE_URL/$VER/SHA256SUMS.asc" -o "$REL/remote-SHA256SUMS.asc"
+  # the public edge resets connections now and then, and it does so more
+  # often on HTTP/2: every fetch retries, resumes where it stopped and stays
+  # on HTTP/1.1; a stall under 100 KB/s for a minute counts as a reset
+  fetch() { curl -fsSL --http1.1 --retry 5 --retry-all-errors --retry-delay 5 --speed-limit 100000 --speed-time 60 "$@"; }
+  fetch "$BASE_URL/$VER/SHA256SUMS" -o "$REL/remote-SHA256SUMS"
+  fetch "$BASE_URL/$VER/SHA256SUMS.asc" -o "$REL/remote-SHA256SUMS.asc"
   gpg --verify "$REL/remote-SHA256SUMS.asc" "$REL/remote-SHA256SUMS" >/dev/null 2>&1 \
     || { echo "FATAL: remote SHA256SUMS.asc fails GPG verification"; exit 2; }
   grep -qxF "$HASH  $ISO_NAME" "$REL/remote-SHA256SUMS" || { echo "FATAL: remote SHA256SUMS content mismatch"; exit 2; }
-  REMOTE_HASH=$(curl -fsSL "$BASE_URL/$VER/$ISO_NAME" | sha256sum | awk '{print $1}')
+  fetch -C - -o "$REL/remote-$ISO_NAME" "$BASE_URL/$VER/$ISO_NAME"
+  REMOTE_HASH=$(sha256sum "$REL/remote-$ISO_NAME" | awk '{print $1}')
   [ "$REMOTE_HASH" = "$HASH" ] || { echo "FATAL: public ISO sha256 mismatch (downloaded: $REMOTE_HASH)"; exit 2; }
 
   ts "--- check anonymous access to $PUB:$VER ---"
