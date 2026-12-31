@@ -246,6 +246,10 @@ modules:
   - type: containerfile
     snippets:
       - RUN sed -i 's/^IMAGE_VERSION=.*/IMAGE_VERSION=@IMAGE_VERSION@/' /usr/lib/os-release
+      # the OCI version label is what `bootc status` and container tools
+      # display; it must carry the same IMAGE_VERSION as os-release above,
+      # while the value inherited from the base is the base build date
+      - LABEL org.opencontainers.image.version="@IMAGE_VERSION@"
 
   # ---- 8. final sanity gate ----
   - type: containerfile

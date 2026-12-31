@@ -392,6 +392,12 @@ build)
   BUILT=$($S podman images --format '{{.Repository}}:{{.Tag}}' \
             | grep -E "(^|/)$IMG:.*latest(-[0-9]+)?_linux_amd64$" | head -1)
   [ -n "$BUILT" ] || { echo "FATAL: built image not found in store"; exit 2; }
+  # the OCI version label is what `bootc status` and container tools show, and
+  # it is image config the build itself cannot read back: the recipe stamps it
+  # from the same IMAGE_VERSION that os-release carries, so an image whose
+  # label and os-release disagree must not leave the runner
+  LABEL_VERSION=$($S podman image inspect --format '{{index .Labels "org.opencontainers.image.version"}}' "$BUILT")
+  [ "$LABEL_VERSION" = "$IMAGE_VERSION" ] || { echo "FATAL: version label is '$LABEL_VERSION', the build wrote '$IMAGE_VERSION' into os-release"; exit 2; }
   echo "$BUILT" > "$OUT/image-ref-$GITHUB_RUN_ID"
   summary "image_built=$BUILT"
   ts "image built: $BUILT"
