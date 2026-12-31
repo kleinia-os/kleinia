@@ -717,11 +717,12 @@ iso-promote)
         --passphrase "$(cat "$KEYS/gpg.pass")" \
         --local-user "$GPG_FPR" --armor --detach-sign "$REL/SHA256SUMS"
     ts "--- upload $VER/ (immutable) ---"
-    # a 5.8 GB upload prints nothing on its own; a one-line throughput
-    # summary every 30 seconds keeps the run log alive while it goes. Each
-    # 64 MB chunk and the file as a whole are sent again when the proxy
+    # a 5.8 GB upload prints nothing on its own, and rclone logs its transfer
+    # statistics at INFO, below its default NOTICE: the INFO level and a
+    # one-line summary every 30 seconds keep the run log alive while it goes.
+    # Each 64 MB chunk and the file as a whole are sent again when the proxy
     # drops a connection
-    UPFLAGS=(--s3-chunk-size 64M --s3-upload-concurrency 8 --retries 5 --low-level-retries 20 --stats 30s --stats-one-line
+    UPFLAGS=(--s3-chunk-size 64M --s3-upload-concurrency 8 --retries 5 --low-level-retries 20 --stats 30s --stats-one-line --log-level INFO
              --header-upload "Cache-Control: public, max-age=31536000, immutable")
     runas rclone copyto "$ISO" "$DST/$ISO_NAME" --immutable \
       "${UPFLAGS[@]}" --header-upload "Content-Type: application/x-iso9660-image"
