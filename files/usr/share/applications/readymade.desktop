@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Install Kleinia
+Name[zh_CN]=安装 Kleinia
 Comment=Install Kleinia 0.1 (Aloe) to your disk
+Comment[zh_CN]=把 Kleinia 0.1（Aloe）安装到硬盘
 Exec=readymade
 Icon=io.kleinia.Installer
 Terminal=false
