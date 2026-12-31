@@ -250,6 +250,13 @@ modules:
       # display; it must carry the same IMAGE_VERSION as os-release above,
       # while the value inherited from the base is the base build date
       - LABEL org.opencontainers.image.version="@IMAGE_VERSION@"
+      # both values are inherited metadata, not Kleinia's: the logo belongs
+      # to the ublue project and the expiry is Quay's retention policy, which
+      # no registry serving this image honours. The build tool stamps its own
+      # readme-url into the image after the last module; that one cannot be
+      # overridden from here.
+      - LABEL io.artifacthub.package.logo-url=""
+      - LABEL quay.expires-after=""
 
   # ---- 8. final sanity gate ----
   - type: containerfile
