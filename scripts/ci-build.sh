@@ -79,6 +79,31 @@ S=""
 runas() { # like $S but preserves the environment (rclone config vars)
   if [ -n "$S" ]; then sudo -n -E "$@"; else "$@"; fi
 }
+retry() { # retry <what> <attempts> <cmd...>: a network step that may be repeated
+  # every transfer from this runner crosses its egress proxy, which now and
+  # then drops a connection. Each such step runs up to <attempts> times; every
+  # one of them is safe to repeat: a repeated read returns the same bytes and
+  # a repeated upload skips what already reached the far side. The output of
+  # a failed attempt is discarded, so the caller only ever receives the
+  # complete output of the attempt that succeeded. A step that still fails
+  # ends the run through the regular fail-fast path.
+  local what=$1 n=$2 attempt rc out
+  shift 2
+  out=$(mktemp -p "${TMPDIR:-/tmp}" kleinia-retry.XXXXXX) || return 1
+  rc=1
+  for ((attempt = 1; attempt <= n; attempt++)); do
+    : >"$out"
+    "$@" >"$out" && rc=0 || rc=$?
+    [ "$rc" = 0 ] && break
+    [ "$attempt" -lt "$n" ] || break
+    echo "$what: attempt $attempt of $n failed (rc=$rc); retrying in 20 s" >&2
+    sleep 20
+  done
+  if [ "$rc" = 0 ]; then cat "$out"; rm -f "$out"; return 0; fi
+  rm -f "$out"
+  echo "FATAL: $what failed $n times (rc=$rc)" >&2
+  return 1
+}
 
 # every failure exits through here with an unmissable status line
 trap 'rc=$?; if [ "$rc" -ne 0 ] && [ -n "$MODE" ]; then echo "::error::STEP FAILED: $MODE (rc=$rc)"; ts "STEP FAILED: $MODE"; fi' EXIT
@@ -94,7 +119,7 @@ tools_bootstrap() { # pinned, checksummed op + cosign into $TOOLS
   TOOLS="${TOOLS:-/var/tmp/kleinia-ci-tools}"
   mkdir -p "$TOOLS"
   if ! sha256sum -c <<<"$OP_ZIP_SHA256  $TOOLS/op.zip" >/dev/null 2>&1 || [ ! -x "$TOOLS/op" ]; then
-    curl -fsSL -o "$TOOLS/op.zip" \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$TOOLS/op.zip" \
       "https://cache.agilebits.com/dist/1P/op2/pkg/$OP_VERSION/op_linux_amd64_$OP_VERSION.zip"
     echo "$OP_ZIP_SHA256  $TOOLS/op.zip" | sha256sum -c - || { echo "FATAL: op.zip checksum mismatch"; exit 2; }
     python3 -m zipfile -e "$TOOLS/op.zip" "$TOOLS/op-unz"
@@ -102,17 +127,32 @@ tools_bootstrap() { # pinned, checksummed op + cosign into $TOOLS
     rm -rf "$TOOLS/op-unz"
   fi
   if ! sha256sum -c <<<"$COSIGN_SHA256  $TOOLS/cosign" >/dev/null 2>&1; then
-    curl -fsSL -o "$TOOLS/cosign" \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$TOOLS/cosign" \
       "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-amd64"
     echo "$COSIGN_SHA256  $TOOLS/cosign" | sha256sum -c - || { echo "FATAL: cosign checksum mismatch"; exit 2; }
     chmod 0755 "$TOOLS/cosign"
   fi
   # offline (no-tlog) signing config: official public config minus rekor URLs
   if [ ! -s "$TOOLS/signing-config-notlog.json" ]; then
-    curl -fsSL "https://raw.githubusercontent.com/sigstore/root-signing/refs/heads/main/targets/signing_config.v0.2.json" \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://raw.githubusercontent.com/sigstore/root-signing/refs/heads/main/targets/signing_config.v0.2.json" \
       | python3 -c 'import json,sys; d=json.load(sys.stdin); d.pop("rekorTlogUrls",None); json.dump(d,open("'"$TOOLS"'/signing-config-notlog.json","w"))'
   fi
-  op() { timeout 180 "$TOOLS/op" "$@"; }   # guard the known op TLS hang
+  # the op TLS hang is bounded by a timeout; a read that loses its connection
+  # runs again, and only a complete read reaches the caller's redirect
+  op() {
+    local attempt out
+    for attempt in 1 2 3; do
+      if [ "$1" = read ]; then
+        out=$(timeout 180 "$TOOLS/op" "$@") && { printf '%s\n' "$out"; return 0; }
+      else
+        timeout 180 "$TOOLS/op" "$@" && return 0
+      fi
+      [ "$attempt" -lt 3 ] || break
+      echo "op $*: attempt $attempt failed; retrying in 10 s" >&2
+      sleep 10
+    done
+    return 1
+  }
   cosign() { "$TOOLS/cosign" "$@"; }
   ts "tools ready: op $OP_VERSION, cosign $COSIGN_VERSION"
 }
@@ -236,11 +276,11 @@ anon_digest() { # anon_digest <registry/path/image> <tag-or-digest>
   local host="${1%%/*}" path="${1#*/}" scheme=http hdr=() token
   if [ "$host" = ghcr.io ]; then
     scheme=https
-    token=$(curl -sS --max-time 30 "https://ghcr.io/token?scope=repository:$path:pull" | jq -r '.token // empty') || return 0
+    token=$(curl -sS --max-time 30 --retry 3 --retry-all-errors --retry-delay 3 "https://ghcr.io/token?scope=repository:$path:pull" | jq -r '.token // empty') || return 0
     [ -n "$token" ] || return 0
     hdr=(-H "Authorization: Bearer $token")
   fi
-  curl -sSI --max-time 30 "${hdr[@]}" -H "Accept: $OCI_ACCEPT" "$scheme://$host/v2/$path/manifests/$2" \
+  curl -sSI --max-time 30 --retry 3 --retry-all-errors --retry-delay 3 "${hdr[@]}" -H "Accept: $OCI_ACCEPT" "$scheme://$host/v2/$path/manifests/$2" \
     | awk 'NR==1 && $2!=200{exit} tolower($1)=="docker-content-digest:"{gsub(/\r/,"");print $2}' || true
 }
 OCI_ACCEPT='application/vnd.oci.image.manifest.v1+json,application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.v2+json,application/vnd.docker.distribution.manifest.list.v2+json'
@@ -266,7 +306,7 @@ artifacts)
   needs_cosign=0
   while IFS=$'\t' read -r name ref verify; do
     ts "--- $name <- $ref"
-    $S podman pull "${ART_OPTS[@]}" "$ref"
+    retry "podman pull $ref" 3 $S podman pull "${ART_OPTS[@]}" "$ref"
     DIGEST=$($S podman image inspect --format '{{.Digest}}' "$ref")
     if [ -n "$verify" ]; then
       KEYFILE="$SRCROOT/$verify"
@@ -274,7 +314,7 @@ artifacts)
       [ "$needs_cosign" = 0 ] && { tools_bootstrap; needs_cosign=1; }
       COSIGN_OPTS=(--insecure-ignore-tlog)
       [ "${ART_OPTS[0]:-}" = --tls-verify=false ] && COSIGN_OPTS+=(--allow-insecure-registry)
-      cosign verify "${COSIGN_OPTS[@]}" --key "$KEYFILE" "$ref" >/dev/null
+      retry "cosign verify $ref" 3 cosign verify "${COSIGN_OPTS[@]}" --key "$KEYFILE" "$ref" >/dev/null
       ts "$name: signature verified ($DIGEST)"
     fi
     $S podman tag "$ref" "localhost/$name:pin"
@@ -605,13 +645,14 @@ iso-promote)
   DST="r2:$R2_BUCKET/$VER"
 
   ts "--- check what $VER already has ---"
-  # listing errors are fatal: an unreachable bucket must not look empty
-  runas rclone lsf "r2:$R2_BUCKET" > "$REL/bucket.txt"
+  # listing errors are fatal: an unreachable bucket must not look empty, and
+  # a dropped connection must not look like a missing file
+  retry "rclone lsf $R2_BUCKET" 3 runas rclone lsf "r2:$R2_BUCKET" > "$REL/bucket.txt"
   UPLOAD=1
   if grep -qxF "$VER/" "$REL/bucket.txt"; then
-    runas rclone lsf "$DST/" > "$REL/version.txt"
-    runas rclone cat "$DST/SHA256SUMS" > "$REL/SHA256SUMS" 2>/dev/null || true
-    runas rclone cat "$DST/SHA256SUMS.asc" > "$REL/SHA256SUMS.asc" 2>/dev/null || true
+    retry "rclone lsf $DST/" 3 runas rclone lsf "$DST/" > "$REL/version.txt"
+    retry "rclone cat $DST/SHA256SUMS" 3 runas rclone cat "$DST/SHA256SUMS" > "$REL/SHA256SUMS" 2>/dev/null || true
+    retry "rclone cat $DST/SHA256SUMS.asc" 3 runas rclone cat "$DST/SHA256SUMS.asc" > "$REL/SHA256SUMS.asc" 2>/dev/null || true
     if grep -qxF "$HASH  $ISO_NAME" "$REL/SHA256SUMS" && [ -s "$REL/SHA256SUMS.asc" ] \
        && grep -qxF "$ISO_NAME" "$REL/version.txt"; then
       ts "$VER/ already holds this ISO, not uploading again"; UPLOAD=0
@@ -637,17 +678,21 @@ iso-promote)
   tls() { [ "${1%%/*}" = ghcr.io ] && echo true || echo false; }
   pub_digest() { # digest behind a published tag, or empty; errors are fatal
     local tags
-    if ! tags=$(skopeo list-tags --authfile "$AUTH" --tls-verify="$(tls "$PUB")" "docker://$PUB" 2>"$REL/tags.err"); then
+    if ! tags=$(skopeo list-tags --retry-times 3 --authfile "$AUTH" --tls-verify="$(tls "$PUB")" "docker://$PUB" 2>"$REL/tags.err"); then
       # a package that was never pushed reads as unknown/denied; the push
       # itself then reports a real permission problem
       grep -qiE 'name.unknown|not known|not found|denied' "$REL/tags.err" && return 0
       cat "$REL/tags.err" >&2; return 1
     fi
     jq -e --arg t "$1" '.Tags | index($t) != null' <<<"$tags" >/dev/null || return 0
-    skopeo inspect --authfile "$AUTH" --tls-verify="$(tls "$PUB")" --format '{{.Digest}}' "docker://$PUB:$1"
+    skopeo inspect --retry-times 3 --authfile "$AUTH" --tls-verify="$(tls "$PUB")" --format '{{.Digest}}' "docker://$PUB:$1"
   }
   copy_image() { # copy_image <src-ref> <dst-tag>: byte-identical, digest kept
-    skopeo copy --authfile "$AUTH" --preserve-digests --retry-times 3 \
+    # containers/image retries a failed upload start on its own, but a
+    # connection lost while a blob is being written ends the copy; a rerun
+    # skips the blobs that already reached the destination, and the tag is
+    # only written by the manifest at the very end
+    retry "skopeo copy to $PUB:$2" 3 skopeo copy --authfile "$AUTH" --preserve-digests --retry-times 3 \
       --src-tls-verify="$(tls "$1")" --dest-tls-verify="$(tls "$PUB")" "docker://$1" "docker://$PUB:$2"
   }
   HAVE=$(pub_digest "$VER")
@@ -659,10 +704,10 @@ iso-promote)
   [ "$(pub_digest "$VER")" = "$DIGEST" ] || { echo "FATAL: $PUB:$VER does not resolve to $DIGEST after the push"; exit 2; }
   COSIGN_OPTS=(); [ "$(tls "$PUB")" = true ] || COSIGN_OPTS=(--allow-insecure-registry)
   COSIGN_PASSWORD="$(cat "$KEYS/cosign.pass")" DOCKER_CONFIG="$KEYS" \
-    cosign sign "${COSIGN_OPTS[@]}" --key "$KEYS/cosign.key" \
+    retry "cosign sign $PUB@$DIGEST" 3 cosign sign "${COSIGN_OPTS[@]}" --key "$KEYS/cosign.key" \
       --signing-config "$TOOLS/signing-config-notlog.json" -y "$PUB@$DIGEST"
-  DOCKER_CONFIG="$KEYS" cosign verify "${COSIGN_OPTS[@]}" --key "$KEYS/cosign.pub" \
-    --insecure-ignore-tlog "$PUB@$DIGEST" >/dev/null
+  DOCKER_CONFIG="$KEYS" retry "cosign verify $PUB@$DIGEST" 3 \
+    cosign verify "${COSIGN_OPTS[@]}" --key "$KEYS/cosign.pub" --insecure-ignore-tlog "$PUB@$DIGEST" >/dev/null
   ts "$PUB:$VER signed and verified ($DIGEST)"
 
   if [ "$UPLOAD" = 1 ]; then
@@ -673,8 +718,10 @@ iso-promote)
         --local-user "$GPG_FPR" --armor --detach-sign "$REL/SHA256SUMS"
     ts "--- upload $VER/ (immutable) ---"
     # a 5.8 GB upload prints nothing on its own; a one-line throughput
-    # summary every 30 seconds keeps the run log alive while it goes
-    UPFLAGS=(--s3-chunk-size 64M --s3-upload-concurrency 8 --stats 30s --stats-one-line
+    # summary every 30 seconds keeps the run log alive while it goes. Each
+    # 64 MB chunk and the file as a whole are sent again when the proxy
+    # drops a connection
+    UPFLAGS=(--s3-chunk-size 64M --s3-upload-concurrency 8 --retries 5 --low-level-retries 20 --stats 30s --stats-one-line
              --header-upload "Cache-Control: public, max-age=31536000, immutable")
     runas rclone copyto "$ISO" "$DST/$ISO_NAME" --immutable \
       "${UPFLAGS[@]}" --header-upload "Content-Type: application/x-iso9660-image"
@@ -692,7 +739,11 @@ iso-promote)
   gpg --verify "$REL/remote-SHA256SUMS.asc" "$REL/remote-SHA256SUMS" >/dev/null 2>&1 \
     || { echo "FATAL: remote SHA256SUMS.asc fails GPG verification"; exit 2; }
   grep -qxF "$HASH  $ISO_NAME" "$REL/remote-SHA256SUMS" || { echo "FATAL: remote SHA256SUMS content mismatch"; exit 2; }
-  fetch -C - -o "$REL/remote-$ISO_NAME" "$BASE_URL/$VER/$ISO_NAME"
+  # resuming needs a range request, and the edge now and then answers one
+  # without ranges: curl then stops with code 33, the partial file goes away
+  # and the download starts over
+  rc=0; fetch -C - -o "$REL/remote-$ISO_NAME" "$BASE_URL/$VER/$ISO_NAME" || rc=$?
+  if [ "$rc" = 33 ]; then rm -f "$REL/remote-$ISO_NAME"; fetch -o "$REL/remote-$ISO_NAME" "$BASE_URL/$VER/$ISO_NAME"; fi
   REMOTE_HASH=$(sha256sum "$REL/remote-$ISO_NAME" | awk '{print $1}')
   [ "$REMOTE_HASH" = "$HASH" ] || { echo "FATAL: public ISO sha256 mismatch (downloaded: $REMOTE_HASH)"; exit 2; }
 
@@ -707,7 +758,7 @@ iso-promote)
 
   ts "--- prepare releases.json ---"
   if grep -qxF releases.json "$REL/bucket.txt"; then
-    runas rclone cat "r2:$R2_BUCKET/releases.json" > "$REL/releases.json"
+    retry "rclone cat releases.json" 3 runas rclone cat "r2:$R2_BUCKET/releases.json" > "$REL/releases.json"
   else
     printf '{"latest": null, "releases": []}\n' > "$REL/releases.json"
   fi
@@ -757,7 +808,7 @@ PY
   ts "--- move the public pointers ---"
   copy_image "$PUB@$DIGEST" "$PROMOTE_SLUG"
   [ "$(anon_digest "$PUB" "$PROMOTE_SLUG")" = "$DIGEST" ] || { echo "FATAL: $PUB:$PROMOTE_SLUG does not serve $DIGEST"; exit 2; }
-  runas rclone copyto "$REL/releases.new.json" "r2:$R2_BUCKET/releases.json" \
+  retry "rclone copyto releases.json" 3 runas rclone copyto "$REL/releases.new.json" "r2:$R2_BUCKET/releases.json" \
     --header-upload "Cache-Control: public, max-age=60"
   summary "mode=release" "updates=$PUB:$PROMOTE_SLUG" "manifest=$BASE_URL/releases.json"
   ts "NEXT (manual, admin): npx wrangler@4 r2 bucket lock add $R2_BUCKET v${VER//./-} $VER/ --retention-indefinite"
