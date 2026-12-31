@@ -46,9 +46,14 @@ stages:
           # a Flathub download that times out leaves `flatpak install` at exit 0
           # with runtimes missing, and an app whose runtime or GL driver is
           # absent falls back to software rendering; the preinstall is verified
-          # here, in the same layer, and prints nothing when it is complete
+          # here, in the same layer, and prints nothing when it is complete.
+          # A transfer that stays under libcurl's low-speed limit can also fail
+          # the install outright, and the five retries ostree gives each request
+          # do not cover a longer stall on the remote side, so the pull runs up
+          # to five times inside this layer: the objects already fetched stay in
+          # the repository and every run only fetches what is missing
           - >-
-            RUN flatpak install -y --installation=kleinia --noninteractive flathub org.mozilla.firefox org.onlyoffice.desktopeditors org.gnome.Loupe io.github.celluloid_player.Celluloid com.mattjakeman.ExtensionManager io.github.flattool.Warehouse com.github.tchx84.Flatseal &&
+            RUN ok=1; for attempt in 1 2 3 4 5; do flatpak install -y --installation=kleinia --noninteractive flathub org.mozilla.firefox org.onlyoffice.desktopeditors org.gnome.Loupe io.github.celluloid_player.Celluloid com.mattjakeman.ExtensionManager io.github.flattool.Warehouse com.github.tchx84.Flatseal && { ok=0; break; }; echo "flatpak install: attempt $attempt failed, the objects already fetched stay in the repository; retrying"; sleep 20; done; test "$ok" = 0 &&
             refs=$(flatpak list --installation=kleinia --all --columns=ref) &&
             ls /usr/lib/flatpak/app/*/x86_64/*/active/metadata >/dev/null 2>&1 &&
             for m in /usr/lib/flatpak/app/*/x86_64/*/active/metadata; do app=$(basename "$(dirname "$(dirname "$(dirname "$(dirname "$m")")")")"); br=$(basename "$(dirname "$(dirname "$m")")"); rt=$(awk -F= '/^\[/{s=($0=="[Application]")} s && $1=="runtime"{gsub(/ /,"",$2); print $2; exit}' "$m"); test -d "/usr/lib/flatpak/runtime/$rt" || { echo "flatpak preinstall incomplete: missing runtime $rt (app $app)" >&2; exit 1; }; if grep -Fqx "[Extension $app.Locale]" "$m"; then printf '%s\n' "$refs" | grep -Fxq "$app.Locale/x86_64/$br" || { echo "flatpak preinstall incomplete: missing $app.Locale/x86_64/$br" >&2; exit 1; }; fi; done &&
